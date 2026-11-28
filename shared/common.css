@@ -782,3 +782,213 @@ button.slot-card {
   text-align: left;
   -webkit-tap-highlight-color: transparent;
 }
+
+/* 店家後台：行事曆與日曆來源設定 */
+.nav-tab {
+  padding: 4px 2px;
+  font-size: 11.5px;
+  min-width: 0;
+}
+
+.cal-toolbar {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cal-toolbar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cal-toolbar-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cal-range-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--primary-dark);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.cal-sources-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.cal-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  max-width: 100%;
+}
+
+.cal-chip.off {
+  background: var(--surface-soft);
+  color: var(--muted);
+  opacity: 0.58;
+}
+
+.cal-chip-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+
+.cal-day {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  box-shadow: var(--shadow);
+}
+
+.cal-day-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+
+.cal-event {
+  display: block;
+  width: 100%;
+  text-align: left;
+  font-family: inherit;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 10px;
+  padding: 7px 10px;
+  margin-bottom: 6px;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.cal-event:last-child {
+  margin-bottom: 0;
+}
+
+.cal-event-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.cal-event-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.cal-dayview {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+
+.cal-dayview-allday {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-soft);
+}
+
+.cal-dayview-grid {
+  position: relative;
+  width: 100%;
+}
+
+.cal-hour {
+  display: flex;
+  align-items: flex-start;
+  border-bottom: 1px dashed var(--border);
+  box-sizing: border-box;
+}
+
+.cal-hour:last-child {
+  border-bottom: none;
+}
+
+.cal-hour-label {
+  width: 48px;
+  flex: 0 0 48px;
+  padding: 4px 6px 0 8px;
+  font-size: 11.5px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-dayview-events {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50px;
+  right: 6px;
+  pointer-events: none;
+}
+
+.cal-dayview-event {
+  position: absolute;
+  pointer-events: auto;
+  overflow: hidden;
+  padding: 4px 7px;
+  margin: 0;
+  border-radius: 8px;
+  background: #FFFDF9;
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  box-shadow: 0 1px 4px rgba(47, 36, 29, 0.08);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  color: var(--text);
+}
+
+.cal-dayview-event .cal-event-title {
+  font-size: 12.5px;
+  line-height: 1.25;
+}
+
+@keyframes cardFocusPulse {
+  0% { outline: 3px solid var(--primary); box-shadow: 0 0 0 6px rgba(139, 94, 60, 0.28); }
+  70% { outline: 3px solid var(--primary); box-shadow: 0 0 0 4px rgba(139, 94, 60, 0.16); }
+  100% { outline: 2px solid transparent; box-shadow: var(--shadow); }
+}
+
+.card-focus {
+  outline: 3px solid var(--primary);
+  animation: cardFocusPulse 2s ease-out forwards;
+}

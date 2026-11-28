@@ -465,6 +465,226 @@
     if (action === "staff_link_event") {
       return Promise.resolve({ ok: true, eventId: params.eventId, phone: params.phone, customerName: "陳小美" });
     }
+    if (action === "staff_calendar") {
+      const from = params.from || todayIsoTaipei(0);
+      const to = params.to || todayIsoTaipei(6);
+      const today = todayIsoTaipei(0);
+      const tomorrow = todayIsoTaipei(1);
+      const dayAfter = todayIsoTaipei(2);
+      const bkId = (st.mockBookings && st.mockBookings[0] && st.mockBookings[0].recordId) || "G-0099";
+      const allEvents = [
+        {
+          id: "EV_BK_1",
+          sourceId: "__bookings",
+          kind: "booking",
+          title: "奶茶・基礎洗澡",
+          allDay: false,
+          date: today,
+          endDate: today,
+          startTime: "10:00",
+          endTime: "11:00",
+          location: "",
+          description: "",
+          color: "#8E5B2E",
+          booking: {
+            recordId: bkId,
+            status: "待確認收款",
+            petName: "奶茶",
+            ownerName: "陳小美",
+            phone: "0912345678",
+            service: "基礎洗澡",
+            deposit: 300,
+            last5: "12345"
+          }
+        },
+        {
+          id: "EV_CAL_1",
+          sourceId: "src_booking",
+          kind: "event",
+          title: "奶茶 大美容",
+          allDay: false,
+          date: today,
+          endDate: today,
+          startTime: "14:00",
+          endTime: "16:00",
+          location: "溫莎城堡寵物沙龍",
+          description: "固定客人\n怕大聲吹風機",
+          color: "#C0843D"
+        },
+        {
+          id: "EV_CAL_2",
+          sourceId: "src_booking",
+          kind: "event",
+          title: "店休",
+          allDay: true,
+          date: tomorrow,
+          endDate: tomorrow,
+          startTime: "",
+          endTime: "",
+          location: "",
+          description: "公休日",
+          color: "#C0843D"
+        },
+        {
+          id: "EV_CAL_3",
+          sourceId: "src_phil",
+          kind: "event",
+          title: "看牙醫",
+          allDay: false,
+          date: dayAfter,
+          endDate: dayAfter,
+          startTime: "12:00",
+          endTime: "13:30",
+          location: "中和牙醫診所",
+          description: "",
+          color: "#4285F4"
+        }
+      ];
+      const filtered = allEvents.filter(function (ev) {
+        return (ev.endDate || ev.date) >= from && ev.date <= to;
+      });
+      return Promise.resolve({
+        ok: true,
+        from: from,
+        to: to,
+        sources: [
+          { sourceId: "src_booking", name: "美容預約", type: "google", purpose: "預約寫入", color: "#C0843D", ok: true },
+          { sourceId: "src_phil", name: "Phil 私人", type: "google", purpose: "算忙碌", color: "#4285F4", ok: true },
+          { sourceId: "src_family", name: "家庭", type: "ics", purpose: "只顯示", color: "#34A853", ok: false, error: "讀取逾時" },
+          { sourceId: "__bookings", name: "系統預約", type: "system", purpose: "系統", color: "#8E5B2E", ok: true }
+        ],
+        events: filtered,
+        warnings: [
+          { sourceId: "src_family", name: "家庭", message: "讀取逾時" }
+        ]
+      });
+    }
+    if (action === "staff_calendar_sources") {
+      if (!st.mockCalendarSources) {
+        st.mockCalendarSources = [
+          {
+            sourceId: "src_booking",
+            name: "美容預約",
+            type: "google",
+            value: "primary",
+            valueMasked: "primary",
+            purpose: "預約寫入",
+            color: "#C0843D",
+            enabled: true,
+            legacy: true
+          },
+          {
+            sourceId: "src_phil",
+            name: "Phil 私人",
+            type: "google",
+            value: "phil.personal@gmail.com",
+            valueMasked: "phil.personal@gmail.com",
+            purpose: "算忙碌",
+            color: "#4285F4",
+            enabled: true
+          },
+          {
+            sourceId: "src_family",
+            name: "家庭",
+            type: "ics",
+            value: "",
+            valueMasked: "p123-caldav.icloud.com/…",
+            purpose: "只顯示",
+            color: "#34A853",
+            enabled: true
+          }
+        ];
+      }
+      const op = params.op || "list";
+      const toPublicSources = function () {
+        return st.mockCalendarSources.map(function (s) {
+          return Object.assign({}, s, { value: s.type === "ics" ? "" : s.value });
+        });
+      };
+      const getWriteId = function () {
+        const w = st.mockCalendarSources.find(function (s) { return s.purpose === "預約寫入"; });
+        return w ? w.sourceId : "";
+      };
+      if (op === "list") {
+        return Promise.resolve({
+          ok: true,
+          sheetReady: true,
+          writeSourceId: getWriteId(),
+          sources: toPublicSources()
+        });
+      }
+      if (op === "test") {
+        return Promise.resolve({
+          ok: true,
+          test: { ok: true, calendarName: "（預覽）測試日曆", eventCount: 12, message: "" }
+        });
+      }
+      if (op === "save") {
+        const inp = params.source || {};
+        const name = String(inp.name || "").trim();
+        const type = inp.type === "ics" ? "ics" : "google";
+        const purpose = String(inp.purpose || "只顯示");
+        if (!name) {
+          return Promise.resolve({ ok: false, error: "validation", message: "請輸入日曆名稱" });
+        }
+        if (type === "ics" && purpose === "預約寫入") {
+          return Promise.resolve({ ok: false, error: "validation", message: "訂閱網址（.ics）不能設為「預約寫入」" });
+        }
+        const maskDomain = function (rawUrl) {
+          const m = String(rawUrl || "").match(/^(?:webcal|https?):\/\/([^\/?#]+)/i);
+          return m ? (m[1] + "/…") : "ics-feed/…";
+        };
+        const existingIdx = inp.sourceId
+          ? st.mockCalendarSources.findIndex(function (s) { return s.sourceId === inp.sourceId; })
+          : -1;
+        if (existingIdx === -1 && !String(inp.value || "").trim()) {
+          return Promise.resolve({ ok: false, error: "validation", message: "請輸入日曆 ID 或訂閱網址" });
+        }
+        let saved;
+        if (existingIdx >= 0) {
+          const prev = st.mockCalendarSources[existingIdx];
+          const rawVal = String(inp.value || "").trim();
+          const newMasked = type === "ics"
+            ? (rawVal ? maskDomain(rawVal) : prev.valueMasked)
+            : (rawVal || prev.value);
+          saved = {
+            sourceId: prev.sourceId,
+            name: name,
+            type: type,
+            value: type === "ics" ? "" : (rawVal || prev.value),
+            valueMasked: newMasked,
+            purpose: purpose,
+            color: inp.color || prev.color || "#4285F4",
+            enabled: inp.enabled !== false,
+            legacy: prev.legacy
+          };
+          st.mockCalendarSources[existingIdx] = saved;
+        } else {
+          const rawVal = String(inp.value || "").trim();
+          saved = {
+            sourceId: "src_" + (st.mockCalendarSources.length + 1),
+            name: name,
+            type: type,
+            value: type === "ics" ? "" : rawVal,
+            valueMasked: type === "ics" ? maskDomain(rawVal) : rawVal,
+            purpose: purpose,
+            color: inp.color || "#4285F4",
+            enabled: inp.enabled !== false
+          };
+          st.mockCalendarSources.push(saved);
+        }
+        return Promise.resolve({
+          ok: true,
+          sources: toPublicSources(),
+          source: Object.assign({}, saved, { value: saved.type === "ics" ? "" : saved.value })
+        });
+      }
+      if (op === "delete") {
+        st.mockCalendarSources = st.mockCalendarSources.filter(function (s) { return s.sourceId !== params.sourceId; });
+        return Promise.resolve({ ok: true, sources: toPublicSources() });
+      }
+      return Promise.resolve({ ok: false, error: "validation", message: "不支援的操作" });
+    }
     return Promise.resolve({ ok: false, error: "unknown_action", message: "不支援的動作" });
   }
 

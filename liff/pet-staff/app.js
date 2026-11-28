@@ -16,11 +16,33 @@
   }
 
   let authCtx = null;
-  let activeTab = "today"; // today | search | pending
-  let subView = null; // null | { kind: "customer", phone } | { kind: "pet", petId, backPhone? }
+  let activeTab = "today"; // today | calendar | bookings | search | pending | customer_menu
+  let subView = null; // null | { kind: "customer", phone } | { kind: "pet", petId, backPhone? } | { kind: "calendar_sources" }
   let todayDate = api.todayIsoTaipei(0);
   let searchKeyword = "";
   let pendingFilter = "待處理";
+  let calView = "week"; // "week" | "day"
+  let calAnchor = todayDate;
+
+  function loadCalHidden() {
+    try {
+      const raw = localStorage.getItem("pwc_cal_hidden");
+      const arr = raw ? JSON.parse(raw) : [];
+      return new Set(Array.isArray(arr) ? arr : []);
+    } catch (e) {
+      return new Set();
+    }
+  }
+
+  function saveCalHidden(set) {
+    try {
+      localStorage.setItem("pwc_cal_hidden", JSON.stringify(Array.from(set)));
+    } catch (e) {
+      // 忽略儲存失敗（例如無痕模式配額限制）
+    }
+  }
+
+  let calHidden = loadCalHidden();
 
   function shiftIsoDate(iso, deltaDays) {
     const ms = Date.parse(iso + "T00:00:00+08:00") + deltaDays * 86400000 + 8 * 3600000;
@@ -103,7 +125,7 @@
     if (res && res.ok) updateBookingBadge(res.bookings);
   }
 
-  async function loadBookings() {
+  async function loadBookings(opts) {
     subView = null;
     setNavActive("bookings");
     renderLoading();
@@ -114,10 +136,10 @@
       return;
     }
     updateBookingBadge(res.bookings);
-    renderBookings(res);
+    renderBookings(res, opts);
   }
 
-  function renderBookings(data) {
+  function renderBookings(data, opts) {
     const list = data.bookings || [];
     const groups = [
       { status: "待確認收款", title: "💰 待確認收款", hint: "客人已回報匯款，請對帳後按「確認收款」" },
@@ -141,8 +163,9 @@
       if (g.hint) html.push('<p class="field-hint" style="margin:0 2px 8px;">' + api.escapeHtml(g.hint) + "</p>");
       items.forEach(function (b) {
         const id = api.escapeHtml(b.recordId);
+        const safeDomId = String(b.recordId || "").replace(/[^A-Za-z0-9_-]/g, "");
         const st = api.escapeHtml(b.status);
-        html.push('<div class="card">');
+        html.push('<div class="card" id="bk-' + api.escapeHtml(safeDomId) + '">');
         html.push(
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
           '  <strong style="font-size:16px;">📅 ' + api.escapeHtml((b.date || "").replace(/-/g, "/")) + " " + api.escapeHtml(b.time) + "</strong>" +
@@ -177,7 +200,21 @@
     });
     mainEl.innerHTML = html.join("");
 
-    document.getElementById("btnBookingsRefresh").addEventListener("click", loadBookings);
+    if (opts && opts.focusRecordId) {
+      const targetId = "bk-" + String(opts.focusRecordId).replace(/[^A-Za-z0-9_-]/g, "");
+      const focusEl = document.getElementById(targetId);
+      if (focusEl) {
+        focusEl.scrollIntoView({ block: "center" });
+        focusEl.classList.add("card-focus");
+        setTimeout(function () {
+          focusEl.classList.remove("card-focus");
+        }, 2000);
+      } else {
+        api.showToast("這筆預約目前不在待處理清單");
+      }
+    }
+
+    document.getElementById("btnBookingsRefresh").addEventListener("click", function () { loadBookings(); });
     mainEl.querySelectorAll("[data-bk-act]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
         const act = btn.getAttribute("data-bk-act");
@@ -233,7 +270,7 @@
     );
 
     if (!data.calendarConfigured && !api.isMockMode()) {
-      html.push('<div class="notice-banner">尚未在試算表「設定」填入 <code>calendar_id</code>，目前無法讀取 Google 行事曆預約。</div>');
+      html.push('<div class="notice-banner">還沒有設定「預約寫入」日曆，目前無法讀取 Google 行事曆預約。請到「🗓️ 行事曆 → ⚙️ 日曆來源」新增，或在試算表「日曆來源」分頁填寫。</div>');
     } else if (events.length === 0) {
       html.push('<div class="card" style="text-align:center;padding:28px 12px;"><div style="font-size:32px;">☕</div><p class="muted" style="margin:6px 0 0;">這天日曆沒有預約行程</p></div>');
     } else {
@@ -550,6 +587,7 @@
       if (activeTab === "search") loadSearch();
       else if (activeTab === "pending") loadPending();
       else if (activeTab === "bookings") loadBookings();
+      else if (activeTab === "calendar") loadCalendar();
       else loadToday();
     });
     mainEl.querySelectorAll("[data-add-cust-note]").forEach(function (b) {
@@ -1012,6 +1050,637 @@
     });
   }
 
+  // ---------- 行事曆與日曆來源 ----------
+  function safeColor(color, fallback) {
+    return /^#[0-9a-fA-F]{3,8}$/.test(String(color || "").trim()) ? String(color).trim() : (fallback || "#8B5E3C");
+  }
+
+  function getWeekRange(iso) {
+    const ms = Date.parse(iso + "T00:00:00+08:00") + 8 * 3600000;
+    const wd = new Date(ms).getUTCDay();
+    const diffToMon = wd === 0 ? -6 : 1 - wd;
+    const from = shiftIsoDate(iso, diffToMon);
+    const to = shiftIsoDate(from, 6);
+    return { from: from, to: to };
+  }
+
+  function parseTimeMin(hhmm) {
+    const m = String(hhmm || "").match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return null;
+    const h = parseInt(m[1], 10);
+    const min = parseInt(m[2], 10);
+    if (h < 0 || h > 24 || min < 0 || min >= 60) return null;
+    return h * 60 + min;
+  }
+
+  function layoutDayEvents(timedItems) {
+    const sorted = timedItems.slice().sort(function (a, b) {
+      return a.startMin - b.startMin || a.endMin - b.endMin;
+    });
+    const clusters = [];
+    let currentCluster = [];
+    let clusterEnd = -1;
+
+    sorted.forEach(function (item) {
+      if (currentCluster.length === 0 || item.startMin < clusterEnd) {
+        currentCluster.push(item);
+        clusterEnd = Math.max(clusterEnd, item.visualEndMin);
+      } else {
+        clusters.push(currentCluster);
+        currentCluster = [item];
+        clusterEnd = item.visualEndMin;
+      }
+    });
+    if (currentCluster.length) clusters.push(currentCluster);
+
+    const laidOut = [];
+    clusters.forEach(function (cluster) {
+      const colEnds = [];
+      cluster.forEach(function (item) {
+        let placedCol = -1;
+        for (let c = 0; c < colEnds.length; c++) {
+          if (colEnds[c] <= item.startMin) {
+            placedCol = c;
+            colEnds[c] = item.visualEndMin;
+            break;
+          }
+        }
+        if (placedCol === -1) {
+          placedCol = colEnds.length;
+          colEnds.push(item.visualEndMin);
+        }
+        item.col = placedCol;
+      });
+      const totalCols = colEnds.length || 1;
+      cluster.forEach(function (item) {
+        item.totalCols = totalCols;
+        laidOut.push(item);
+      });
+    });
+    return laidOut;
+  }
+
+  function formatEventDateTimeLabel(ev) {
+    const d1 = (ev.date || "").replace(/-/g, "/");
+    const d2 = (ev.endDate || ev.date || "").replace(/-/g, "/");
+    if (ev.allDay) {
+      return (d2 && d2 !== d1 ? (d1 + "–" + d2) : d1) + " 全天";
+    }
+    const timeStr = (ev.startTime || "") + (ev.endTime ? ("–" + ev.endTime) : "");
+    return d1 + (timeStr ? (" " + timeStr) : "");
+  }
+
+  function openCalendarEventModal(ev, srcName) {
+    openSheetModal(ev.title || "(無標題)", function (bodyEl) {
+      bodyEl.innerHTML =
+        '<div class="summary-row"><span class="summary-k">標題</span><span class="summary-v">' + api.escapeHtml(ev.title || "(無標題)") + "</span></div>" +
+        '<div class="summary-row"><span class="summary-k">日期時間</span><span class="summary-v">' + api.escapeHtml(formatEventDateTimeLabel(ev)) + "</span></div>" +
+        '<div class="summary-row"><span class="summary-k">來源</span><span class="summary-v">' + api.escapeHtml(srcName || "日曆") + "</span></div>" +
+        (ev.location ? '<div class="summary-row"><span class="summary-k">地點</span><span class="summary-v">' + api.escapeHtml(ev.location) + "</span></div>" : "") +
+        (ev.description
+          ? '<div style="margin-top:10px;"><div class="muted" style="margin-bottom:4px;">說明</div><div class="pref-box" style="margin:0;white-space:pre-wrap;">' + api.escapeHtml(ev.description) + "</div></div>"
+          : "");
+    });
+  }
+
+  function openCalendarBookingModal(ev) {
+    const b = ev.booking || {};
+    const title = (b.petName || "毛孩") + "・" + (b.service || "預約");
+    const canHandle = b.status === "待確認收款" || b.status === "待付訂金" || b.status === "待店家確認";
+    const statusPillClass = b.status === "已確認" ? "pill-green" : (b.status === "待確認收款" ? "pill-amber" : "pill-red");
+    openSheetModal("系統預約", function (bodyEl, closeFn) {
+      bodyEl.innerHTML =
+        '<div class="summary-row"><span class="summary-k">寵物／服務</span><span class="summary-v">' + api.escapeHtml(title) + "</span></div>" +
+        '<div class="summary-row"><span class="summary-k">時間</span><span class="summary-v">' + api.escapeHtml(formatEventDateTimeLabel(ev)) + "</span></div>" +
+        '<div class="summary-row"><span class="summary-k">飼主</span><span class="summary-v">' + api.escapeHtml(b.ownerName || "—") +
+        (b.phone ? '（<a href="tel:' + api.escapeHtml(b.phone) + '">' + api.escapeHtml(b.phone) + "</a>）" : "") + "</span></div>" +
+        '<div class="summary-row"><span class="summary-k">狀態</span><span class="summary-v"><span class="pill ' + statusPillClass + '">' + api.escapeHtml(b.status || "—") + "</span></span></div>" +
+        '<div class="summary-row"><span class="summary-k">訂金</span><span class="summary-v">' + (b.deposit > 0 ? ("NT$ " + api.escapeHtml(String(b.deposit))) : "無") + "</span></div>" +
+        (b.last5 ? '<div class="summary-row"><span class="summary-k">末五碼</span><span class="summary-v">' + api.escapeHtml(b.last5) + "</span></div>" : "") +
+        '<div class="btn-row" style="margin-top:14px;">' +
+        (canHandle && b.recordId ? '<button type="button" class="btn btn-primary" id="btnCalGoBooking">前往處理</button>' : "") +
+        (b.phone ? '<button type="button" class="btn btn-outline" id="btnCalOpenCust">開啟顧客卡</button>' : "") +
+        "</div>";
+
+      const goBtn = document.getElementById("btnCalGoBooking");
+      if (goBtn) {
+        goBtn.addEventListener("click", function () {
+          closeFn();
+          loadBookings({ focusRecordId: b.recordId });
+        });
+      }
+      const custBtn = document.getElementById("btnCalOpenCust");
+      if (custBtn) {
+        custBtn.addEventListener("click", function () {
+          closeFn();
+          openCustomerCard(b.phone);
+        });
+      }
+    });
+  }
+
+  async function loadCalendar() {
+    subView = null;
+    setNavActive("calendar");
+    renderLoading();
+    const range = calView === "week" ? getWeekRange(calAnchor) : { from: calAnchor, to: calAnchor };
+    const res = await api.apiPost("staff_calendar", { from: range.from, to: range.to }, authCtx);
+    if (!res || !res.ok) {
+      if (res && res.error === "not_admin") return renderNotAdmin(res.message);
+      mainEl.innerHTML = '<div class="card"><p class="muted">' + api.escapeHtml(api.errorText(res && res.error, res && res.message)) + "</p></div>";
+      return;
+    }
+    renderCalendar(res);
+  }
+
+  function renderCalendar(data) {
+    const sources = data.sources || [];
+    const events = data.events || [];
+    const warnings = data.warnings || [];
+    const from = data.from || calAnchor;
+    const to = data.to || calAnchor;
+    const todayIso = api.todayIsoTaipei(0);
+
+    const sourceMap = {};
+    sources.forEach(function (s) {
+      sourceMap[s.sourceId] = s;
+    });
+
+    let rangeTitle = "";
+    if (calView === "week") {
+      rangeTitle = api.formatMmDdWeekday(from).label + "–" + api.formatMmDdWeekday(to).label;
+    } else {
+      const info = api.formatMmDdWeekday(calAnchor);
+      rangeTitle = info.label + "（" + info.weekdayLabel + "）";
+    }
+
+    const html = [];
+    html.push(
+      '<div class="cal-toolbar">' +
+      '  <div class="cal-toolbar-row">' +
+      '    <div class="cal-toolbar-nav">' +
+      '      <button type="button" class="btn btn-secondary btn-sm" id="btnCalPrev" aria-label="上一區間">‹</button>' +
+      '      <button type="button" class="btn btn-outline btn-sm" id="btnCalToday">今天</button>' +
+      '      <button type="button" class="btn btn-secondary btn-sm" id="btnCalNext" aria-label="下一區間">›</button>' +
+      "    </div>" +
+      '    <div class="cal-range-title">' + api.escapeHtml(rangeTitle) + "</div>" +
+      "  </div>" +
+      '  <div class="cal-toolbar-row">' +
+      '    <button type="button" class="btn btn-outline btn-sm" id="btnCalToggleView">' + (calView === "week" ? "<strong>週</strong>／日" : "週／<strong>日</strong>") + "</button>" +
+      '    <button type="button" class="btn btn-secondary btn-sm" id="btnCalSources">⚙️ 日曆來源</button>' +
+      "  </div>" +
+      "</div>"
+    );
+
+    if (warnings.length > 0) {
+      const warnText = warnings.map(function (w) {
+        return api.escapeHtml(w.name || "") + "（" + api.escapeHtml(w.message || "") + "）";
+      }).join("、");
+      html.push(
+        '<div class="notice-banner" style="background:var(--amber-bg);border-color:#F3C87B;">' +
+        "以下日曆暫時讀不到：" + warnText + "，其他行程照常顯示" +
+        "</div>"
+      );
+    }
+
+    if (sources.length > 0) {
+      html.push('<div class="cal-sources-bar">');
+      sources.forEach(function (s) {
+        const isHidden = calHidden.has(s.sourceId);
+        const dotColor = safeColor(s.color);
+        html.push(
+          '<button type="button" class="cal-chip' + (isHidden ? " off" : "") + '" data-cal-src="' + api.escapeHtml(s.sourceId) + '">' +
+          '  <span class="cal-chip-dot" style="background:' + api.escapeHtml(dotColor) + ';"></span>' +
+          "  <span>" + api.escapeHtml(s.name || "") + (s.ok === false ? " ⚠️" : "") + "</span>" +
+          "</button>"
+        );
+      });
+      html.push("</div>");
+    }
+
+    const visibleEvents = events.filter(function (ev) {
+      return !calHidden.has(ev.sourceId);
+    });
+
+    if (calView === "week") {
+      for (let d = 0; d < 7; d++) {
+        const dayIso = shiftIsoDate(from, d);
+        const info = api.formatMmDdWeekday(dayIso);
+        const isToday = dayIso === todayIso;
+        const dayEvents = visibleEvents.filter(function (ev) {
+          const endD = ev.endDate || ev.date;
+          return dayIso >= ev.date && dayIso <= endD;
+        });
+        dayEvents.sort(function (a, b) {
+          if (Boolean(a.allDay) !== Boolean(b.allDay)) return a.allDay ? -1 : 1;
+          return String(a.startTime || "").localeCompare(String(b.startTime || ""));
+        });
+
+        html.push('<div class="cal-day">');
+        html.push(
+          '<div class="cal-day-header">' +
+          "  <span>" + api.escapeHtml(info.label + "（" + info.weekdayLabel + "）") + "</span>" +
+          (isToday ? '<span class="pill pill-green">今天</span>' : "") +
+          "</div>"
+        );
+        if (dayEvents.length === 0) {
+          html.push('<div class="muted" style="padding:4px 2px;">沒有行程</div>');
+        } else {
+          dayEvents.forEach(function (ev) {
+            const evColor = safeColor(ev.color || (sourceMap[ev.sourceId] && sourceMap[ev.sourceId].color));
+            const srcName = (sourceMap[ev.sourceId] && sourceMap[ev.sourceId].name) || "";
+            const timeLabel = ev.allDay ? "全天" : ((ev.startTime || "") + (ev.endTime ? ("–" + ev.endTime) : ""));
+            html.push(
+              '<button type="button" class="cal-event" style="border-left-color:' + api.escapeHtml(evColor) + ';" data-cal-ev="' + api.escapeHtml(ev.id) + '">' +
+              '  <div class="cal-event-title">' + api.escapeHtml((timeLabel ? timeLabel + " " : "") + (ev.title || "(無標題)")) + "</div>" +
+              (srcName ? '  <div class="cal-event-sub">' + api.escapeHtml(srcName) + "</div>" : "") +
+              "</button>"
+            );
+          });
+        }
+        html.push("</div>");
+      }
+    } else {
+      const dayEvents = visibleEvents.filter(function (ev) {
+        const endD = ev.endDate || ev.date;
+        return calAnchor >= ev.date && calAnchor <= endD;
+      });
+      const allDayEvents = dayEvents.filter(function (ev) { return Boolean(ev.allDay); });
+      const timedRaw = dayEvents.filter(function (ev) { return !ev.allDay; });
+
+      const HOUR_PX = 52;
+      let minStartMin = 8 * 60;
+      let maxEndMin = 21 * 60;
+
+      const timedItems = timedRaw.map(function (ev) {
+        const endD = ev.endDate || ev.date;
+        let sMin = ev.date < calAnchor ? 0 : parseTimeMin(ev.startTime);
+        if (sMin === null) sMin = 8 * 60;
+        let eMin = endD > calAnchor ? 24 * 60 : parseTimeMin(ev.endTime);
+        if (eMin === null || eMin <= sMin) eMin = Math.min(24 * 60, sMin + 60);
+        minStartMin = Math.min(minStartMin, sMin);
+        maxEndMin = Math.max(maxEndMin, eMin);
+        const visualEndMin = Math.max(eMin, sMin + Math.ceil((28 / HOUR_PX) * 60));
+        return { ev: ev, startMin: sMin, endMin: eMin, visualEndMin: visualEndMin, col: 0, totalCols: 1 };
+      });
+
+      const minHour = Math.min(8, Math.floor(minStartMin / 60));
+      const maxHour = Math.max(22, Math.ceil(maxEndMin / 60));
+      const laidOut = layoutDayEvents(timedItems);
+
+      html.push('<div class="cal-dayview">');
+      if (allDayEvents.length > 0) {
+        html.push('<div class="cal-dayview-allday">');
+        allDayEvents.forEach(function (ev) {
+          const evColor = safeColor(ev.color || (sourceMap[ev.sourceId] && sourceMap[ev.sourceId].color));
+          html.push(
+            '<button type="button" class="cal-event" style="border-left-color:' + api.escapeHtml(evColor) + ';" data-cal-ev="' + api.escapeHtml(ev.id) + '">' +
+            '  <div class="cal-event-title">全天 ' + api.escapeHtml(ev.title || "(無標題)") + "</div>" +
+            "</button>"
+          );
+        });
+        html.push("</div>");
+      }
+
+      html.push('<div class="cal-dayview-grid" style="height:' + ((maxHour - minHour) * HOUR_PX) + 'px;">');
+      for (let h = minHour; h < maxHour; h++) {
+        const hh = String(h).padStart(2, "0") + ":00";
+        html.push(
+          '<div class="cal-hour" style="height:' + HOUR_PX + 'px;">' +
+          '  <div class="cal-hour-label">' + api.escapeHtml(hh) + "</div>" +
+          "</div>"
+        );
+      }
+
+      html.push('<div class="cal-dayview-events">');
+      laidOut.forEach(function (item) {
+        const ev = item.ev;
+        const evColor = safeColor(ev.color || (sourceMap[ev.sourceId] && sourceMap[ev.sourceId].color));
+        const topPx = ((item.startMin - minHour * 60) / 60) * HOUR_PX;
+        const heightPx = Math.max(28, ((item.endMin - item.startMin) / 60) * HOUR_PX);
+        const leftPct = (item.col / item.totalCols) * 100;
+        const widthPct = (1 / item.totalCols) * 100;
+        const timeStr = (ev.startTime || "") + (ev.endTime ? ("–" + ev.endTime) : "");
+        html.push(
+          '<button type="button" class="cal-dayview-event" style="top:' + topPx.toFixed(1) + "px;height:" + heightPx.toFixed(1) + "px;left:calc(" + leftPct.toFixed(2) + "% + 2px);width:calc(" + widthPct.toFixed(2) + "% - 4px);border-left-color:" + api.escapeHtml(evColor) + ';" data-cal-ev="' + api.escapeHtml(ev.id) + '">' +
+          '  <div class="cal-event-title">' + api.escapeHtml((timeStr ? timeStr + " " : "") + (ev.title || "(無標題)")) + "</div>" +
+          "</button>"
+        );
+      });
+      html.push("</div></div></div>");
+    }
+
+    mainEl.innerHTML = html.join("");
+
+    document.getElementById("btnCalPrev").addEventListener("click", function () {
+      calAnchor = shiftIsoDate(calAnchor, calView === "week" ? -7 : -1);
+      loadCalendar();
+    });
+    document.getElementById("btnCalToday").addEventListener("click", function () {
+      calAnchor = api.todayIsoTaipei(0);
+      loadCalendar();
+    });
+    document.getElementById("btnCalNext").addEventListener("click", function () {
+      calAnchor = shiftIsoDate(calAnchor, calView === "week" ? 7 : 1);
+      loadCalendar();
+    });
+    document.getElementById("btnCalToggleView").addEventListener("click", function () {
+      calView = calView === "week" ? "day" : "week";
+      loadCalendar();
+    });
+    document.getElementById("btnCalSources").addEventListener("click", openCalendarSources);
+
+    mainEl.querySelectorAll("[data-cal-src]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const sid = btn.getAttribute("data-cal-src");
+        if (calHidden.has(sid)) calHidden.delete(sid);
+        else calHidden.add(sid);
+        saveCalHidden(calHidden);
+        renderCalendar(data);
+      });
+    });
+
+    mainEl.querySelectorAll("[data-cal-ev]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const evId = btn.getAttribute("data-cal-ev");
+        const ev = visibleEvents.find(function (x) { return x.id === evId; });
+        if (!ev) return;
+        const srcName = (sourceMap[ev.sourceId] && sourceMap[ev.sourceId].name) || "";
+        if (ev.kind === "booking") {
+          openCalendarBookingModal(ev);
+        } else {
+          openCalendarEventModal(ev, srcName);
+        }
+      });
+    });
+  }
+
+  async function openCalendarSources() {
+    subView = { kind: "calendar_sources" };
+    setNavActive("calendar");
+    renderLoading();
+    const res = await api.apiPost("staff_calendar_sources", { op: "list" }, authCtx);
+    if (!res || !res.ok) {
+      if (res && res.error === "not_admin") return renderNotAdmin(res.message);
+      mainEl.innerHTML =
+        '<button type="button" class="btn btn-secondary btn-sm" id="btnCalSrcBackErr" style="margin-bottom:10px;">‹ 返回行事曆</button>' +
+        '<div class="card"><p class="muted">' + api.escapeHtml(api.errorText(res && res.error, res && res.message)) + "</p></div>";
+      document.getElementById("btnCalSrcBackErr").addEventListener("click", loadCalendar);
+      return;
+    }
+    renderCalendarSources(res);
+  }
+
+  function renderCalendarSources(data) {
+    const sources = data.sources || [];
+    const sheetReady = Boolean(data.sheetReady);
+    const html = [];
+
+    html.push(
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">' +
+      '  <button type="button" class="btn btn-secondary btn-sm" id="btnCalSrcBack">‹ 返回行事曆</button>' +
+      '  <button type="button" class="btn btn-primary btn-sm" id="btnCalSrcAdd"' + (sheetReady ? "" : " disabled") + ">＋ 新增日曆</button>" +
+      "</div>"
+    );
+
+    if (!sheetReady) {
+      html.push(
+        '<div class="alert-box">' +
+        '  <div class="alert-box-body">試算表還沒有『日曆來源』分頁，請先在試算表執行選單『初始化試算表結構』</div>' +
+        "</div>"
+      );
+    }
+
+    html.push(
+      '<div class="notice-banner">' +
+      "Google 日曆要分享給 n8n 使用的 Google 帳號；『預約寫入』要有『變更活動』權限，只能有一個。訂閱網址（iCloud、Outlook 的 .ics）是機密，存好後畫面只顯示網域。" +
+      "</div>"
+    );
+
+    if (sources.length === 0) {
+      html.push('<div class="card" style="text-align:center;"><p class="muted" style="margin:0;">尚未設定任何日曆來源</p></div>');
+    } else {
+      sources.forEach(function (src) {
+        const dotColor = safeColor(src.color, "#4285F4");
+        const typeLabel = src.type === "ics" ? "訂閱網址" : "Google";
+        const valText = src.type === "ics" ? (src.valueMasked || "") : (src.value || src.valueMasked || "");
+        html.push('<div class="card">');
+        html.push(
+          '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:6px;">' +
+          '  <div style="display:flex;align-items:center;gap:8px;min-width:0;">' +
+          '    <span class="cal-chip-dot" style="background:' + api.escapeHtml(dotColor) + ';"></span>' +
+          '    <strong style="word-break:break-word;">' + api.escapeHtml(src.name || "") + "</strong>" +
+          "  </div>" +
+          '  <span class="pill ' + (src.enabled ? "pill-green" : "pill-amber") + '">' + (src.enabled ? "啟用" : "停用") + "</span>" +
+          "</div>" +
+          '<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px;">' +
+          '  <span class="pill">' + api.escapeHtml(typeLabel) + "</span>" +
+          '  <span class="pill">' + api.escapeHtml(src.purpose || "只顯示") + "</span>" +
+          "</div>" +
+          (valText ? '<div class="muted" style="font-size:12px;word-break:break-all;margin-bottom:4px;">' + api.escapeHtml(valText) + "</div>" : "") +
+          (src.legacy ? '<div class="field-hint" style="margin-bottom:6px;">（從舊設定 calendar_id 帶入）</div>' : "") +
+          '<div class="btn-row" style="margin-top:8px;">' +
+          '  <button type="button" class="btn btn-outline btn-sm" data-src-edit="' + api.escapeHtml(src.sourceId) + '">編輯</button>' +
+          '  <button type="button" class="btn btn-secondary btn-sm" data-src-test="' + api.escapeHtml(src.sourceId) + '">測試連線</button>' +
+          (src.legacy ? "" : '  <button type="button" class="btn btn-danger btn-sm" data-src-del="' + api.escapeHtml(src.sourceId) + '">刪除</button>') +
+          "</div>"
+        );
+        html.push("</div>");
+      });
+    }
+
+    mainEl.innerHTML = html.join("");
+
+    document.getElementById("btnCalSrcBack").addEventListener("click", loadCalendar);
+    document.getElementById("btnCalSrcAdd").addEventListener("click", function () {
+      openCalendarSourceModal(null);
+    });
+
+    mainEl.querySelectorAll("[data-src-edit]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const sid = btn.getAttribute("data-src-edit");
+        const found = sources.find(function (s) { return s.sourceId === sid; });
+        if (found) openCalendarSourceModal(found);
+      });
+    });
+
+    mainEl.querySelectorAll("[data-src-test]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const sid = btn.getAttribute("data-src-test");
+        const found = sources.find(function (s) { return s.sourceId === sid; });
+        if (!found) return;
+        btn.disabled = true;
+        const res = await api.apiPost("staff_calendar_sources", {
+          op: "test",
+          source: { sourceId: found.sourceId, type: found.type, value: found.value || "" }
+        }, authCtx);
+        btn.disabled = false;
+        if (res && res.ok && res.test) {
+          if (res.test.ok) {
+            api.showToast("✅ 讀得到：" + (res.test.calendarName || "") + "（" + (res.test.eventCount || 0) + " 筆行程）");
+          } else {
+            api.showToast("❌ " + (res.test.message || "連線失敗"));
+          }
+        } else {
+          api.showToast("❌ " + api.errorText(res && res.error, res && res.message));
+        }
+      });
+    });
+
+    mainEl.querySelectorAll("[data-src-del]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const sid = btn.getAttribute("data-src-del");
+        const found = sources.find(function (s) { return s.sourceId === sid; });
+        if (!found) return;
+        if (!window.confirm("確定要刪除「" + (found.name || sid) + "」嗎？")) return;
+        btn.disabled = true;
+        const res = await api.apiPost("staff_calendar_sources", { op: "delete", sourceId: sid }, authCtx);
+        if (!res || !res.ok) {
+          btn.disabled = false;
+          return api.showToast(api.errorText(res && res.error, res && res.message));
+        }
+        api.showToast("已刪除");
+        openCalendarSources();
+      });
+    });
+  }
+
+  function openCalendarSourceModal(src) {
+    const isEdit = Boolean(src && src.sourceId);
+    const cur = src || {
+      name: "",
+      type: "google",
+      value: "",
+      purpose: "只顯示",
+      color: "#4285F4",
+      enabled: true
+    };
+    openSheetModal(isEdit ? "編輯日曆來源" : "新增日曆來源", function (bodyEl, closeFn) {
+      bodyEl.innerHTML =
+        '<div class="form-group">' +
+        '  <label class="form-label">名稱<span class="req-star">*</span></label>' +
+        '  <input class="form-input" id="csName" placeholder="例如：美容預約" value="' + api.escapeHtml(cur.name || "") + '">' +
+        "</div>" +
+        '<div class="form-group">' +
+        '  <label class="form-label">類型</label>' +
+        '  <select class="form-select" id="csType">' +
+        '    <option value="google"' + (cur.type !== "ics" ? " selected" : "") + ">Google 日曆</option>" +
+        '    <option value="ics"' + (cur.type === "ics" ? " selected" : "") + ">訂閱網址 .ics</option>" +
+        "  </select>" +
+        "</div>" +
+        '<div class="form-group">' +
+        '  <label class="form-label">日曆ID或網址</label>' +
+        '  <input class="form-input" id="csValue" value="' + api.escapeHtml(cur.type === "ics" ? "" : (cur.value || "")) + '">' +
+        '  <div class="field-hint" id="csValueHint"></div>' +
+        "</div>" +
+        '<div class="form-group">' +
+        '  <label class="form-label">用途</label>' +
+        '  <select class="form-select" id="csPurpose">' +
+        ["預約寫入", "算忙碌", "只顯示"].map(function (p) {
+          return '<option value="' + p + '"' + (cur.purpose === p ? " selected" : "") + ">" + p + "</option>";
+        }).join("") +
+        "  </select>" +
+        '  <div class="field-hint">預約寫入＝線上預約寫進這個日曆，只能一個；算忙碌＝行程會擋住客人的空檔；只顯示＝只在這裡看，不擋空檔</div>' +
+        "</div>" +
+        '<div class="form-group" style="display:flex;align-items:center;justify-content:space-between;gap:12px;">' +
+        '  <label class="form-label" style="margin:0;">顏色</label>' +
+        '  <input type="color" id="csColor" value="' + api.escapeHtml(safeColor(cur.color, "#4285F4")) + '" style="width:56px;height:38px;border:1px solid var(--border);border-radius:8px;background:#FFF;cursor:pointer;">' +
+        "</div>" +
+        '<label style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">' +
+        '  <input type="checkbox" id="csEnabled"' + (cur.enabled !== false ? " checked" : "") + ' style="width:20px;height:20px;">' +
+        "  <span>啟用此日曆來源</span>" +
+        "</label>" +
+        '<div id="csFeedback" class="field-hint" style="margin-bottom:10px;"></div>' +
+        '<div class="btn-row">' +
+        '  <button type="button" class="btn btn-secondary" id="btnCsTest">測試連線</button>' +
+        '  <button type="button" class="btn btn-primary" id="btnCsSave">儲存</button>' +
+        "</div>";
+
+      const typeEl = document.getElementById("csType");
+      const valEl = document.getElementById("csValue");
+      const hintEl = document.getElementById("csValueHint");
+      const purposeEl = document.getElementById("csPurpose");
+      const fbEl = document.getElementById("csFeedback");
+
+      function syncTypeUi() {
+        const t = typeEl.value;
+        if (t === "ics") {
+          valEl.placeholder = "webcal:// 或 https://…ics";
+          hintEl.textContent = (isEdit && cur.type === "ics") ? "留空＝沿用原本的網址" : "";
+        } else {
+          valEl.placeholder = "xxxx@group.calendar.google.com 或 primary";
+          hintEl.textContent = "";
+        }
+      }
+      syncTypeUi();
+      typeEl.addEventListener("change", syncTypeUi);
+
+      document.getElementById("btnCsTest").addEventListener("click", async function () {
+        const t = typeEl.value;
+        const v = valEl.value.trim();
+        fbEl.textContent = "測試中…";
+        fbEl.style.color = "var(--muted)";
+        const res = await api.apiPost("staff_calendar_sources", {
+          op: "test",
+          source: { sourceId: isEdit ? cur.sourceId : undefined, type: t, value: v }
+        }, authCtx);
+        if (res && res.ok && res.test) {
+          if (res.test.ok) {
+            fbEl.textContent = "✅ 讀得到：" + (res.test.calendarName || "") + "（" + (res.test.eventCount || 0) + " 筆行程）";
+            fbEl.style.color = "var(--green)";
+          } else {
+            fbEl.textContent = "❌ " + (res.test.message || "連線失敗");
+            fbEl.style.color = "var(--red)";
+          }
+        } else {
+          fbEl.textContent = "❌ " + api.errorText(res && res.error, res && res.message);
+          fbEl.style.color = "var(--red)";
+        }
+      });
+
+      document.getElementById("btnCsSave").addEventListener("click", async function () {
+        const name = document.getElementById("csName").value.trim();
+        const type = typeEl.value;
+        const value = valEl.value.trim();
+        const purpose = purposeEl.value;
+        const color = document.getElementById("csColor").value;
+        const enabled = document.getElementById("csEnabled").checked;
+
+        if (!name) {
+          fbEl.textContent = "請輸入名稱";
+          fbEl.style.color = "var(--red)";
+          return api.showToast("請輸入名稱");
+        }
+        if (type === "ics" && purpose === "預約寫入") {
+          fbEl.textContent = "訂閱網址（.ics）為唯讀，用途不能選「預約寫入」";
+          fbEl.style.color = "var(--red)";
+          return api.showToast("訂閱網址不能設為預約寫入");
+        }
+
+        const payload = {
+          name: name,
+          type: type,
+          value: value,
+          purpose: purpose,
+          color: color,
+          enabled: enabled
+        };
+        if (isEdit) payload.sourceId = cur.sourceId;
+
+        const res = await api.apiPost("staff_calendar_sources", { op: "save", source: payload }, authCtx);
+        if (!res || !res.ok) {
+          const msg = (res && res.message) || api.errorText(res && res.error, res && res.message);
+          fbEl.textContent = msg;
+          fbEl.style.color = "var(--red)";
+          return api.showToast(msg);
+        }
+        api.showToast("已儲存");
+        closeFn();
+        openCalendarSources();
+      });
+    });
+  }
+
   async function initPage() {
     renderLoading();
     authCtx = await api.initLiffAuth((cfg.LIFF_IDS && cfg.LIFF_IDS.STAFF) || "");
@@ -1025,6 +1694,7 @@
         btn.addEventListener("click", function () {
           const t = btn.getAttribute("data-tab");
           if (t === "today") loadToday();
+          else if (t === "calendar") loadCalendar();
           else if (t === "search") loadSearch();
           else if (t === "pending") loadPending();
           else if (t === "bookings") loadBookings();
