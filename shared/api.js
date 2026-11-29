@@ -849,7 +849,8 @@
     }
     try {
       const url = apiUrl + (apiUrl.indexOf("?") !== -1 ? "&" : "?") + "action=slots";
-      const resp = await fetchWithTimeout(url, { method: "GET", redirect: "follow" }, GET_TIMEOUT_MS);
+      // ngrok 免費網址對瀏覽器的 GET 會先回一頁警告（HTML、沒有 CORS 標頭），導致 fetch 失敗；加這個標頭可以跳過。
+      const resp = await fetchWithTimeout(url, { method: "GET", redirect: "follow", headers: { "ngrok-skip-browser-warning": "1" } }, GET_TIMEOUT_MS);
       if (!resp.ok) {
         return { ok: false, error: "network", message: "讀取失敗（" + resp.status + "），請稍後再試" };
       }
