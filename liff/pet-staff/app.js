@@ -1898,6 +1898,32 @@
     });
   }
 
+  // ---------- 網址 ?tab= 直接進指定分頁（店家圖文選單用） ----------
+  const TAB_LOADERS = {
+    today: loadToday,
+    calendar: loadCalendar,
+    bookings: loadBookings,
+    search: loadSearch,
+    pending: loadPending,
+    settings: openBookingSettings,
+    customer_menu: loadCustomerMenu
+  };
+
+  function getTabLoader(tab) {
+    return Object.prototype.hasOwnProperty.call(TAB_LOADERS, tab) ? TAB_LOADERS[tab] : null;
+  }
+
+  // 從 liff.line.me 進來時，參數可能還包在 liff.state 裡
+  function requestedTab() {
+    let tab = api.getParam("tab");
+    if (!tab) {
+      const state = api.getParam("liff.state");
+      const q = state.indexOf("?");
+      if (q !== -1) tab = new URLSearchParams(state.slice(q)).get("tab") || "";
+    }
+    return getTabLoader(tab) ? tab : "today";
+  }
+
   async function initPage() {
     renderLoading();
     authCtx = await api.initLiffAuth((cfg.LIFF_IDS && cfg.LIFF_IDS.STAFF) || "");
@@ -1909,28 +1935,28 @@
     if (navEl) {
       navEl.querySelectorAll("[data-tab]").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          const t = btn.getAttribute("data-tab");
-          if (t === "today") loadToday();
-          else if (t === "calendar") loadCalendar();
-          else if (t === "search") loadSearch();
-          else if (t === "pending") loadPending();
-          else if (t === "bookings") loadBookings();
-          else if (t === "customer_menu") loadCustomerMenu();
+          const load = getTabLoader(btn.getAttribute("data-tab"));
+          if (load) load();
         });
       });
     }
 
-    const todayRes = await api.apiPost("staff_today", { date: todayDate }, authCtx);
-    if (!todayRes || !todayRes.ok) {
-      if (todayRes && todayRes.error === "not_admin") {
-        renderNotAdmin(todayRes.message);
+    const tab = requestedTab();
+    // 客人選單這一頁自己不打後端，先確認是店家人員才顯示
+    if (tab === "customer_menu") {
+      const check = await api.apiPost("staff_booking_list", {}, authCtx);
+      if (!check || !check.ok) {
+        if (check && check.error === "not_admin") {
+          renderNotAdmin(check.message);
+          return;
+        }
+        mainEl.innerHTML = '<div class="card"><p class="muted">' + api.escapeHtml(api.errorText(check && check.error, check && check.message)) + "</p></div>";
+        setNavActive(tab);
         return;
       }
-      renderTodayError(todayRes);
-    } else {
-      renderToday(todayRes);
     }
-    setNavActive("today");
+    await (getTabLoader(tab) || loadToday)();
+    if (navEl && navEl.classList.contains("hidden")) return; // 不是店家人員，畫面已經擋下
     refreshPendingCount();
     refreshBookingCount();
   }
