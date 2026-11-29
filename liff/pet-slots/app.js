@@ -153,6 +153,16 @@
       "</div>"
     );
 
+    // 部分行事曆暫時讀不到（程式檢視第 10 項）：後端只回通用的一句話，不含日曆名稱
+    if (Array.isArray(slotsPayload.warnings) && slotsPayload.warnings.length) {
+      html.push(
+        '<div class="alert-box" style="background:var(--amber-bg);border-color:#FCD34D;color:#92400E;">' +
+        '  <div class="alert-box-body">' + slotsPayload.warnings.map(function (w) { return api.escapeHtml(String(w)); }).join("<br>") +
+        "</div>" +
+        "</div>"
+      );
+    }
+
     if (!slotsPayload.calendarConfigured && !api.isMockMode()) {
       html.push(
         '<div class="alert-box" style="background:var(--amber-bg);border-color:#FCD34D;color:#92400E;">' +

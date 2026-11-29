@@ -256,7 +256,7 @@
     if (r) r.addEventListener("click", initPage);
   }
 
-  function renderStep() {
+  function renderStep(shouldScroll) {
     if (state.step === "success") {
       renderSuccess();
       return;
@@ -566,7 +566,9 @@
 
     mainEl.innerHTML = html.join("");
     bindStepEvents();
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (shouldScroll) {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   }
 
   function summaryRow(k, v) {
@@ -578,13 +580,18 @@
     );
   }
 
+  function updateChipGroupSelected(attr, activeValue) {
+    mainEl.querySelectorAll("[" + attr + "]").forEach(function (el) {
+      el.classList.toggle("selected", el.getAttribute(attr) === activeValue);
+    });
+  }
+
   function bindStepEvents() {
     if (state.step === 1) {
       mainEl.querySelectorAll("[data-consent]").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          captureCurrentStepInputs();
           state.owner.photoConsent = btn.getAttribute("data-consent");
-          renderStep();
+          updateChipGroupSelected("data-consent", state.owner.photoConsent);
         });
       });
       document.getElementById("btnNext1").addEventListener("click", function () {
@@ -592,7 +599,7 @@
         if (!state.owner.name) return api.showToast("請填寫您的稱呼喔！");
         if (!isValidTaiwanPhone(state.owner.phone)) return api.showToast("請填寫正確的台灣手機或市話號碼");
         state.step = !state.isNew && state.pets.length > 0 ? 2 : 3;
-        renderStep();
+        renderStep(true);
       });
     } else if (state.step === 2) {
       mainEl.querySelectorAll("[data-pick-pet]").forEach(function (card) {
@@ -601,32 +608,31 @@
           const found = state.pets.find(function (p) { return p.petId === id; });
           if (found) applyPetToState(found);
           state.step = 3;
-          renderStep();
+          renderStep(true);
         });
       });
       document.getElementById("btnNewPet").addEventListener("click", function () {
         resetPetForAnother();
         state.step = 3;
-        renderStep();
+        renderStep(true);
       });
       document.getElementById("btnBack2").addEventListener("click", function () {
         state.step = 1;
-        renderStep();
+        renderStep(true);
       });
       document.getElementById("btnNext2").addEventListener("click", function () {
         if (!state.selectedPetId && state.pets.length > 0) {
           applyPetToState(state.pets[0]);
         }
         state.step = 3;
-        renderStep();
+        renderStep(true);
       });
     } else if (state.step === 3) {
       const bindSingle = function (attr, key) {
         mainEl.querySelectorAll("[" + attr + "]").forEach(function (btn) {
           btn.addEventListener("click", function () {
-            captureCurrentStepInputs();
             state.pet[key] = btn.getAttribute(attr);
-            renderStep();
+            updateChipGroupSelected(attr, state.pet[key]);
           });
         });
       };
@@ -638,46 +644,44 @@
       document.getElementById("btnBack3").addEventListener("click", function () {
         captureCurrentStepInputs();
         state.step = !state.isNew && state.pets.length > 0 ? 2 : 1;
-        renderStep();
+        renderStep(true);
       });
       document.getElementById("btnNext3").addEventListener("click", function () {
         captureCurrentStepInputs();
         if (!state.pet.name) return api.showToast("請填寫毛寶貝的名字喔！");
         if (!state.pet.species) return api.showToast("請選擇狗狗或貓咪");
         state.step = 4;
-        renderStep();
+        renderStep(true);
       });
     } else if (state.step === 4) {
       mainEl.querySelectorAll("[data-time]").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          captureCurrentStepInputs();
           state.booking.time = btn.getAttribute("data-time");
-          renderStep();
+          updateChipGroupSelected("data-time", state.booking.time);
+          const inTime = document.getElementById("inBookTime");
+          if (inTime) inTime.value = state.booking.time;
         });
       });
       mainEl.querySelectorAll("[data-service]").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          captureCurrentStepInputs();
           const sv = btn.getAttribute("data-service");
           const idx = state.booking.serviceTags.indexOf(sv);
           if (idx === -1) state.booking.serviceTags.push(sv);
           else state.booking.serviceTags.splice(idx, 1);
-          renderStep();
+          btn.classList.toggle("selected", idx === -1);
         });
       });
       mainEl.querySelectorAll("[data-pers]").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          captureCurrentStepInputs();
           const val = btn.getAttribute("data-pers");
           const idx = state.pet.personalityTags.indexOf(val);
           if (idx === -1) state.pet.personalityTags.push(val);
           else state.pet.personalityTags.splice(idx, 1);
-          renderStep();
+          btn.classList.toggle("selected", idx === -1);
         });
       });
       mainEl.querySelectorAll("[data-health]").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          captureCurrentStepInputs();
           const val = btn.getAttribute("data-health");
           if (val === "狀況良好") {
             state.pet.healthTags = state.pet.healthTags.indexOf("狀況良好") !== -1 ? [] : ["狀況良好"];
@@ -687,21 +691,27 @@
             if (idx === -1) state.pet.healthTags.push(val);
             else state.pet.healthTags.splice(idx, 1);
           }
-          renderStep();
+          mainEl.querySelectorAll("[data-health]").forEach(function (el) {
+            const h = el.getAttribute("data-health");
+            el.classList.toggle("selected", state.pet.healthTags.indexOf(h) !== -1);
+          });
         });
       });
       mainEl.querySelectorAll("[data-emerg]").forEach(function (btn) {
         btn.addEventListener("click", function () {
-          captureCurrentStepInputs();
           state.pet.emergencyMethod = btn.getAttribute("data-emerg");
-          renderStep();
+          updateChipGroupSelected("data-emerg", state.pet.emergencyMethod);
+          const hospitalGroup = document.getElementById("hospitalGroup");
+          if (hospitalGroup) {
+            hospitalGroup.classList.toggle("hidden", state.pet.emergencyMethod !== "指定醫院");
+          }
         });
       });
 
       document.getElementById("btnBack4").addEventListener("click", function () {
         captureCurrentStepInputs();
         state.step = 3;
-        renderStep();
+        renderStep(true);
       });
       document.getElementById("btnNext4").addEventListener("click", function () {
         captureCurrentStepInputs();
@@ -709,7 +719,7 @@
         if (!state.booking.time) return api.showToast("請選擇或填寫預約時段");
         if (!getComposedService()) return api.showToast("請選擇或填寫本次服務項目");
         state.step = 5;
-        renderStep();
+        renderStep(true);
       });
     } else if (state.step === 5) {
       const chk = document.getElementById("chkTerms");
@@ -721,7 +731,7 @@
       document.getElementById("btnBack5").addEventListener("click", function () {
         if (submitting) return;
         state.step = 4;
-        renderStep();
+        renderStep(true);
       });
       subBtn.addEventListener("click", submitFormNow);
     }

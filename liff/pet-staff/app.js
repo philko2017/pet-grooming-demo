@@ -220,13 +220,21 @@
         const act = btn.getAttribute("data-bk-act");
         const params = { recordId: btn.getAttribute("data-bk-id"), expectedStatus: btn.getAttribute("data-bk-st") };
         if (act === "staff_cancel_booking") {
-          const reason = window.prompt("確定要取消這筆預約嗎？時段會馬上釋出。\n可以寫一下原因（選填）：", "");
+          const reason = await promptSheet(
+            "取消預約",
+            "確定要取消這筆預約嗎？時段會馬上釋出。",
+            { placeholder: "可以寫一下原因（選填，可留空）", confirmText: "確定取消", confirmClass: "btn-danger" }
+          );
           if (reason === null) return;
           params.reason = reason;
         }
-        if (act === "staff_confirm_payment" && params.expectedStatus === "待付訂金" &&
-            !window.confirm("客人還沒回報匯款，確定已經收到訂金了嗎？")) {
-          return;
+        if (act === "staff_confirm_payment" && params.expectedStatus === "待付訂金") {
+          const confirmed = await confirmSheet(
+            "確認收到訂金",
+            "客人還沒回報匯款，確定已經收到訂金了嗎？",
+            { confirmText: "確定已收款", confirmClass: "btn-green" }
+          );
+          if (!confirmed) return;
         }
         btn.disabled = true;
         const res = await api.apiPost(act, params, authCtx);
@@ -242,6 +250,18 @@
     });
   }
 
+  function renderTodayError(res) {
+    const msg = api.errorText(res && res.error, res && res.message);
+    mainEl.innerHTML =
+      '<div class="card">' +
+      '  <p class="muted" style="margin:0 0 12px;">' + api.escapeHtml(msg) + "</p>" +
+      '  <button type="button" class="btn btn-primary btn-sm" id="btnRetryToday">重新載入</button>' +
+      "</div>";
+    document.getElementById("btnRetryToday").addEventListener("click", function () {
+      loadToday();
+    });
+  }
+
   // ---------- 今日客人 ----------
   async function loadToday() {
     subView = null;
@@ -250,7 +270,7 @@
     const res = await api.apiPost("staff_today", { date: todayDate }, authCtx);
     if (!res || !res.ok) {
       if (res && res.error === "not_admin") return renderNotAdmin(res.message);
-      mainEl.innerHTML = '<div class="card"><p class="muted">' + api.escapeHtml(api.errorText(res && res.error, res && res.message)) + "</p></div>";
+      renderTodayError(res);
       return;
     }
     renderToday(res);
@@ -950,7 +970,7 @@
     });
   }
 
-  function openSheetModal(title, renderBodyFn) {
+  function openSheetModal(title, renderBodyFn, onClose) {
     const backdrop = document.createElement("div");
     backdrop.className = "modal-backdrop";
     const sheet = document.createElement("div");
@@ -964,7 +984,13 @@
     closeBtn.type = "button";
     closeBtn.className = "btn btn-outline btn-sm";
     closeBtn.textContent = "關閉";
-    const closeFn = function () { backdrop.remove(); };
+    let closed = false;
+    const closeFn = function () {
+      if (closed) return;
+      closed = true;
+      backdrop.remove();
+      if (typeof onClose === "function") onClose();
+    };
     closeBtn.addEventListener("click", closeFn);
     header.appendChild(h3);
     header.appendChild(closeBtn);
@@ -977,6 +1003,68 @@
     });
     document.body.appendChild(backdrop);
     renderBodyFn(body, closeFn);
+  }
+
+  function confirmSheet(title, message, options) {
+    const opts = options || {};
+    return new Promise(function (resolve) {
+      let settled = false;
+      function finish(val, closeFn) {
+        if (settled) return;
+        settled = true;
+        if (closeFn) closeFn();
+        resolve(val);
+      }
+      openSheetModal(title, function (bodyEl, closeFn) {
+        bodyEl.innerHTML =
+          '<p style="margin:0 0 14px;font-size:15px;line-height:1.5;">' + api.escapeHtml(message) + "</p>" +
+          '<div class="btn-row">' +
+          '  <button type="button" class="btn btn-secondary" id="btnSheetCancel">取消</button>' +
+          '  <button type="button" class="btn ' + api.escapeHtml(opts.confirmClass || "btn-primary") + '" id="btnSheetOk">' + api.escapeHtml(opts.confirmText || "確定") + "</button>" +
+          "</div>";
+        bodyEl.querySelector("#btnSheetCancel").addEventListener("click", function () {
+          finish(false, closeFn);
+        });
+        bodyEl.querySelector("#btnSheetOk").addEventListener("click", function () {
+          finish(true, closeFn);
+        });
+      }, function () {
+        finish(false, null);
+      });
+    });
+  }
+
+  function promptSheet(title, message, options) {
+    const opts = options || {};
+    return new Promise(function (resolve) {
+      let settled = false;
+      function finish(val, closeFn) {
+        if (settled) return;
+        settled = true;
+        if (closeFn) closeFn();
+        resolve(val);
+      }
+      openSheetModal(title, function (bodyEl, closeFn) {
+        bodyEl.innerHTML =
+          '<p style="margin:0 0 10px;font-size:15px;line-height:1.5;">' + api.escapeHtml(message) + "</p>" +
+          '<div class="form-group">' +
+          '  <input class="form-input" id="inSheetPrompt" placeholder="' + api.escapeHtml(opts.placeholder || "") + '" value="' + api.escapeHtml(opts.defaultValue || "") + '">' +
+          "</div>" +
+          '<div class="btn-row">' +
+          '  <button type="button" class="btn btn-secondary" id="btnSheetCancel">取消</button>' +
+          '  <button type="button" class="btn ' + api.escapeHtml(opts.confirmClass || "btn-primary") + '" id="btnSheetOk">' + api.escapeHtml(opts.confirmText || "確定") + "</button>" +
+          "</div>";
+        const inputEl = bodyEl.querySelector("#inSheetPrompt");
+        bodyEl.querySelector("#btnSheetCancel").addEventListener("click", function () {
+          finish(null, closeFn);
+        });
+        bodyEl.querySelector("#btnSheetOk").addEventListener("click", function () {
+          finish(inputEl.value, closeFn);
+        });
+      }, function () {
+        finish(null, null);
+      });
+    });
   }
 
   // ---------- 模擬客人選單（不切換身分） ----------
@@ -1517,7 +1605,8 @@
         btn.disabled = false;
         if (res && res.ok && res.test) {
           if (res.test.ok) {
-            api.showToast("✅ 讀得到：" + (res.test.calendarName || "") + "（" + (res.test.eventCount || 0) + " 筆行程）");
+            const countSuffix = typeof res.test.eventCount === "number" ? "（" + res.test.eventCount + " 筆行程）" : "";
+            api.showToast("✅ 讀得到：" + (res.test.calendarName || "") + countSuffix);
           } else {
             api.showToast("❌ " + (res.test.message || "連線失敗"));
           }
@@ -1532,7 +1621,12 @@
         const sid = btn.getAttribute("data-src-del");
         const found = sources.find(function (s) { return s.sourceId === sid; });
         if (!found) return;
-        if (!window.confirm("確定要刪除「" + (found.name || sid) + "」嗎？")) return;
+        const confirmed = await confirmSheet(
+          "刪除日曆來源",
+          "確定要刪除「" + (found.name || sid) + "」嗎？",
+          { confirmText: "確定刪除", confirmClass: "btn-danger" }
+        );
+        if (!confirmed) return;
         btn.disabled = true;
         const res = await api.apiPost("staff_calendar_sources", { op: "delete", sourceId: sid }, authCtx);
         if (!res || !res.ok) {
@@ -1626,7 +1720,8 @@
         }, authCtx);
         if (res && res.ok && res.test) {
           if (res.test.ok) {
-            fbEl.textContent = "✅ 讀得到：" + (res.test.calendarName || "") + "（" + (res.test.eventCount || 0) + " 筆行程）";
+            const countSuffix = typeof res.test.eventCount === "number" ? "（" + res.test.eventCount + " 筆行程）" : "";
+            fbEl.textContent = "✅ 讀得到：" + (res.test.calendarName || "") + countSuffix;
             fbEl.style.color = "var(--green)";
           } else {
             fbEl.textContent = "❌ " + (res.test.message || "連線失敗");
@@ -1709,7 +1804,7 @@
         renderNotAdmin(todayRes.message);
         return;
       }
-      renderToday({ date: todayDate, calendarConfigured: false, events: [] });
+      renderTodayError(todayRes);
     } else {
       renderToday(todayRes);
     }

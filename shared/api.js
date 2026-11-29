@@ -766,6 +766,62 @@
     };
   }
 
+  // ---------- 逾時與登入過期處理（程式檢視第 12 項） ----------
+  const GET_TIMEOUT_MS = 15000;
+  const POST_TIMEOUT_MS = 20000;
+  const SLOW_POST_TIMEOUT_MS = 60000; // 送顧客單要產生 PDF，比較久
+
+  async function fetchWithTimeout(url, options, timeoutMs) {
+    if (typeof AbortController !== "function") return fetch(url, options);
+    const ctrl = new AbortController();
+    const timer = setTimeout(function () { ctrl.abort(); }, timeoutMs);
+    try {
+      return await fetch(url, Object.assign({}, options, { signal: ctrl.signal }));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function isAbortError(e) {
+    return Boolean(e && (e.name === "AbortError" || e.code === 20));
+  }
+
+  function tokenFresh(token) {
+    const jwt = parseJwtPayload(token);
+    return Boolean(token && jwt && (!jwt.exp || jwt.exp * 1000 > Date.now() + 15000));
+  }
+
+  /**
+   * 登入過期時換新的 ID token：LIFF 手上有新的就直接換；沒有就重新登入一次（5 分鐘內最多一次，避免無限跳轉）。
+   * 回傳 "refreshed"（authCtx 已更新）、"redirecting"（正在前往登入）或 "failed"。
+   */
+  function refreshAuth(authCtx) {
+    if (!authCtx || authCtx.isMock || !window.liff) return "failed";
+    try {
+      const fresh = window.liff.getIDToken();
+      if (fresh && fresh !== authCtx.idToken && tokenFresh(fresh)) {
+        authCtx.idToken = fresh;
+        return "refreshed";
+      }
+    } catch (ignore) {
+      // 改走重新登入
+    }
+    const key = "pwc_relogin_at";
+    let last = 0;
+    try { last = Number(sessionStorage.getItem(key) || 0); } catch (ignore) { /* 無痕模式 */ }
+    if (Date.now() - last < 5 * 60 * 1000) return "failed";
+    try {
+      sessionStorage.setItem(key, String(Date.now()));
+    } catch (ignore) { /* 無痕模式 */ }
+    try {
+      try { window.liff.logout(); } catch (ignore) { /* 沒登入也沒關係 */ }
+      window.liff.login({ redirectUri: window.location.href });
+      return "redirecting";
+    } catch (ignore) {
+      return "failed";
+    }
+  }
+
   async function apiGetSlots() {
     if (isMockMode()) {
       return handleMockGetSlots();
@@ -780,12 +836,13 @@
     }
     try {
       const url = apiUrl + (apiUrl.indexOf("?") !== -1 ? "&" : "?") + "action=slots";
-      const resp = await fetch(url, { method: "GET", redirect: "follow" });
+      const resp = await fetchWithTimeout(url, { method: "GET", redirect: "follow" }, GET_TIMEOUT_MS);
       if (!resp.ok) {
         return { ok: false, error: "network", message: "讀取失敗（" + resp.status + "），請稍後再試" };
       }
       return await resp.json();
     } catch (e) {
+      if (isAbortError(e)) return { ok: false, error: "network", message: "連線逾時，請稍後再試" };
       return { ok: false, error: "network", message: "無法連線到伺服器，請稍後再試" };
     }
   }
@@ -802,23 +859,45 @@
         message: "系統後端網址尚未設定，完成 Google Apps Script 部署並填入網址後即可正式執行。"
       };
     }
-    try {
+    // 送出前發現 token 已過期：先換新的
+    if (authCtx && !authCtx.isMock && authCtx.idToken && !tokenFresh(authCtx.idToken)) {
+      const st = refreshAuth(authCtx);
+      if (st === "redirecting") return { ok: false, error: "auth", redirecting: true, message: "登入已逾時，正在重新登入…" };
+    }
+    const timeoutMs = action === "submit_form" ? SLOW_POST_TIMEOUT_MS : POST_TIMEOUT_MS;
+    const send = async function () {
       const body = Object.assign({}, params || {}, {
         action: action,
         idToken: authCtx && authCtx.idToken ? authCtx.idToken : ""
       });
-      // 使用 text/plain 避開 Google Apps Script CORS preflight
-      const resp = await fetch(apiUrl, {
+      // 使用 text/plain 避開 CORS preflight
+      const resp = await fetchWithTimeout(apiUrl, {
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         redirect: "follow",
         body: JSON.stringify(body)
-      });
+      }, timeoutMs);
       if (!resp.ok) {
         return { ok: false, error: "network", message: "伺服器回應失敗，請稍後再試" };
       }
       return await resp.json();
+    };
+    try {
+      let res = await send();
+      // 後端說登入過期：換新 token 重送一次；換不到就重新登入
+      if (res && res.error === "auth" && authCtx && !authCtx.isMock) {
+        const st = refreshAuth(authCtx);
+        if (st === "refreshed") res = await send();
+        else if (st === "redirecting") return { ok: false, error: "auth", redirecting: true, message: "登入已逾時，正在重新登入…" };
+      }
+      return res;
     } catch (e) {
+      if (isAbortError(e)) {
+        return {
+          ok: false, error: "network", timeout: true,
+          message: "連線逾時，請稍後再試（如果剛剛已經送出，請先確認一下是不是已經成功，避免重複送出）"
+        };
+      }
       return { ok: false, error: "network", message: "網路連線中斷，請檢查網路後重試" };
     }
   }

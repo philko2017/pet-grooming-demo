@@ -34,6 +34,7 @@
         }
       };
       script.onerror = function () {
+        pdfJsPromise = null;
         reject(new Error("Failed to load pdf.js"));
       };
       document.head.appendChild(script);
