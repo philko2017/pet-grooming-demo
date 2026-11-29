@@ -64,7 +64,7 @@
         html.push(
           '<div class="pref-box" style="margin-top:10px;">' +
           '  <div class="muted" style="margin-bottom:4px;">匯款帳號</div>' +
-          '  <div style="font-weight:700;word-break:break-all;" id="' + uid + '_acct">' + api.escapeHtml(pay.bankAccount) + "</div>" +
+          '  <div style="font-weight:700;word-break:break-all;white-space:pre-wrap;" id="' + uid + '_acct">' + api.escapeHtml(pay.bankAccount) + "</div>" +
           '  <button type="button" class="btn btn-outline btn-sm" style="margin-top:8px;" id="' + uid + '_copy">複製帳號</button>' +
           "</div>"
         );

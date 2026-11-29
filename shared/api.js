@@ -559,6 +559,19 @@
         ]
       });
     }
+    if (action === "staff_booking_settings") {
+      if (!st.mockBookingSettings) {
+        st.mockBookingSettings = { deposit: 300, deadlineHours: 24, bankAccount: "822 中國信託 123-456-789012\n戶名 王小明", needShopConfirm: false, notifyStaff: true };
+      }
+      if (params.op === "save") {
+        const inp = params.settings || {};
+        st.mockBookingSettings = {
+          deposit: Number(inp.deposit) || 0, deadlineHours: Number(inp.deadlineHours) || 24, bankAccount: String(inp.bankAccount || ""),
+          needShopConfirm: Boolean(inp.needShopConfirm), notifyStaff: Boolean(inp.notifyStaff)
+        };
+      }
+      return { ok: true, settings: st.mockBookingSettings, missingKeys: [] };
+    }
     if (action === "staff_calendar_sources") {
       if (!st.mockCalendarSources) {
         st.mockCalendarSources = [

@@ -150,7 +150,10 @@
     html.push(
       '<div style="display:flex;justify-content:space-between;align-items:center;margin:2px 2px 10px;">' +
       '  <strong style="font-size:17px;">新預約／待確認收款</strong>' +
-      '  <button type="button" class="btn btn-outline btn-sm" id="btnBookingsRefresh">重新整理</button>' +
+      '  <span style="display:flex;gap:6px;">' +
+      '    <button type="button" class="btn btn-secondary btn-sm" id="btnBookingSettings">⚙️ 預約設定</button>' +
+      '    <button type="button" class="btn btn-outline btn-sm" id="btnBookingsRefresh">重新整理</button>' +
+      "  </span>" +
       "</div>"
     );
     if (!list.length) {
@@ -215,6 +218,7 @@
     }
 
     document.getElementById("btnBookingsRefresh").addEventListener("click", function () { loadBookings(); });
+    document.getElementById("btnBookingSettings").addEventListener("click", openBookingSettings);
     mainEl.querySelectorAll("[data-bk-act]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
         const act = btn.getAttribute("data-bk-act");
@@ -259,6 +263,124 @@
       "</div>";
     document.getElementById("btnRetryToday").addEventListener("click", function () {
       loadToday();
+    });
+  }
+
+  // ---------- 預約設定（訂金、匯款帳號、付款期限、需店家確認、新預約通知） ----------
+  async function openBookingSettings() {
+    subView = { kind: "booking_settings" };
+    setNavActive("bookings");
+    renderLoading();
+    const res = await api.apiPost("staff_booking_settings", { op: "get" }, authCtx);
+    if (!res || !res.ok) {
+      if (res && res.error === "not_admin") return renderNotAdmin(res.message);
+      mainEl.innerHTML =
+        '<button type="button" class="btn btn-secondary btn-sm" id="btnBsBackErr" style="margin-bottom:10px;">‹ 返回新預約</button>' +
+        '<div class="card"><p class="muted">' + api.escapeHtml(api.errorText(res && res.error, res && res.message)) + "</p></div>";
+      document.getElementById("btnBsBackErr").addEventListener("click", function () { loadBookings(); });
+      return;
+    }
+    renderBookingSettings(res.settings || {});
+  }
+
+  function renderBookingSettings(cur) {
+    const form = {
+      deposit: String(cur.deposit === undefined ? 300 : cur.deposit),
+      deadlineHours: String(cur.deadlineHours || 24),
+      bankAccount: String(cur.bankAccount || ""),
+      needShopConfirm: Boolean(cur.needShopConfirm),
+      notifyStaff: cur.notifyStaff !== false
+    };
+    const yesNo = function (name, val) {
+      return '<div class="chips-grid">' +
+        '<button type="button" class="chip ' + (val ? "selected" : "") + '" data-bs-yn="' + name + '" data-val="1">是</button>' +
+        '<button type="button" class="chip ' + (!val ? "selected" : "") + '" data-bs-yn="' + name + '" data-val="0">否</button>' +
+        "</div>";
+    };
+    mainEl.innerHTML =
+      '<button type="button" class="btn btn-secondary btn-sm" id="btnBsBack" style="margin-bottom:10px;">‹ 返回新預約</button>' +
+      '<div class="card">' +
+      '  <h2 class="card-title">⚙️ 預約設定</h2>' +
+      '  <p class="field-hint" style="margin:0 0 12px;">改完按「儲存」就生效，下一筆線上預約會照新的設定。已經送出的預約不會變。</p>' +
+      '  <div class="form-group">' +
+      '    <label class="form-label" for="bsDeposit">訂金金額（元）</label>' +
+      '    <input class="form-input" id="bsDeposit" type="number" inputmode="numeric" min="0" max="100000" step="1" value="' + api.escapeHtml(form.deposit) + '">' +
+      '    <p class="field-hint">填 0 就是不收訂金，客人送出後直接等店家確認。</p>' +
+      "  </div>" +
+      '  <div class="form-group">' +
+      '    <label class="form-label" for="bsHours">付款期限（小時）</label>' +
+      '    <input class="form-input" id="bsHours" type="number" inputmode="numeric" min="1" max="336" step="1" value="' + api.escapeHtml(form.deadlineHours) + '">' +
+      '    <p class="field-hint">送出預約後幾小時內要付訂金，超過會自動取消並釋出時段。</p>' +
+      "  </div>" +
+      '  <div class="form-group">' +
+      '    <label class="form-label" for="bsBank">匯款帳號</label>' +
+      '    <textarea class="form-textarea" id="bsBank" rows="3" maxlength="200" placeholder="例：822 中國信託 123-456-789012 戶名 王小明">' + api.escapeHtml(form.bankAccount) + "</textarea>" +
+      '    <div class="pref-box" style="margin-top:8px;">' +
+      '      <div class="muted" style="margin-bottom:4px;">客人會看到的匯款帳號（請逐字核對）</div>' +
+      '      <div id="bsBankPreview" style="font-weight:700;font-size:17px;white-space:pre-wrap;word-break:break-all;letter-spacing:0.5px;"></div>' +
+      "    </div>" +
+      "  </div>" +
+      '  <div class="form-group">' +
+      '    <label class="form-label">收到訂金後還要店家按「確認預約」嗎？</label>' + yesNo("needShopConfirm", form.needShopConfirm) +
+      '    <p class="field-hint">選「否」：按「確認收款」後預約就成立。</p>' +
+      "  </div>" +
+      '  <div class="form-group">' +
+      '    <label class="form-label">有新預約時用 LINE 通知店家嗎？</label>' + yesNo("notifyStaff", form.notifyStaff) +
+      '    <p class="field-hint">新預約、客人回報匯款、逾期自動取消時，推播給店家名單裡啟用的人。</p>' +
+      "  </div>" +
+      '  <button type="button" class="btn btn-primary btn-block" id="btnBsSave">儲存</button>' +
+      "</div>";
+
+    const bankEl = document.getElementById("bsBank");
+    const previewEl = document.getElementById("bsBankPreview");
+    const syncPreview = function () {
+      const v = bankEl.value.trim();
+      previewEl.textContent = v || "（還沒填，客人會看到「匯款帳號請用 LINE 向店家索取」）";
+      previewEl.style.color = v ? "inherit" : "var(--muted, #888)";
+    };
+    bankEl.addEventListener("input", syncPreview);
+    syncPreview();
+
+    mainEl.querySelectorAll("[data-bs-yn]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const name = btn.getAttribute("data-bs-yn");
+        form[name] = btn.getAttribute("data-val") === "1";
+        mainEl.querySelectorAll('[data-bs-yn="' + name + '"]').forEach(function (b) {
+          b.classList.toggle("selected", (b.getAttribute("data-val") === "1") === form[name]);
+        });
+      });
+    });
+    document.getElementById("btnBsBack").addEventListener("click", function () { loadBookings(); });
+
+    const saveBtn = document.getElementById("btnBsSave");
+    saveBtn.addEventListener("click", async function () {
+      const deposit = String(document.getElementById("bsDeposit").value || "").trim();
+      const hours = String(document.getElementById("bsHours").value || "").trim();
+      const bank = bankEl.value.trim();
+      if (!/^\d+$/.test(deposit)) return api.showToast("訂金金額請填整數（0＝不收訂金）");
+      if (!/^\d+$/.test(hours) || Number(hours) < 1 || Number(hours) > 336) return api.showToast("付款期限請填 1～336 小時");
+      if (Number(deposit) > 0 && !bank) return api.showToast("有收訂金時，請填寫匯款帳號");
+      const ok = await confirmSheet(
+        "確認儲存預約設定",
+        "訂金 NT$ " + Number(deposit) + "、付款期限 " + Number(hours) + " 小時\n匯款帳號：" + (bank || "（未填）") +
+        "\n需店家確認：" + (form.needShopConfirm ? "是" : "否") + "、LINE 通知店家：" + (form.notifyStaff ? "是" : "否"),
+        { confirmText: "儲存" }
+      );
+      if (!ok) return;
+      saveBtn.disabled = true;
+      saveBtn.textContent = "儲存中…";
+      const res = await api.apiPost("staff_booking_settings", {
+        op: "save",
+        settings: { deposit: deposit, deadlineHours: hours, bankAccount: bank, needShopConfirm: form.needShopConfirm, notifyStaff: form.notifyStaff }
+      }, authCtx);
+      if (!res || !res.ok) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = "儲存";
+        api.showToast(api.errorText(res && res.error, res && res.message));
+        return;
+      }
+      api.showToast("✅ 預約設定已儲存");
+      renderBookingSettings(res.settings || {});
     });
   }
 
@@ -1017,7 +1139,7 @@
       }
       openSheetModal(title, function (bodyEl, closeFn) {
         bodyEl.innerHTML =
-          '<p style="margin:0 0 14px;font-size:15px;line-height:1.5;">' + api.escapeHtml(message) + "</p>" +
+          '<p style="margin:0 0 14px;font-size:15px;line-height:1.5;white-space:pre-line;">' + api.escapeHtml(message) + "</p>" +
           '<div class="btn-row">' +
           '  <button type="button" class="btn btn-secondary" id="btnSheetCancel">取消</button>' +
           '  <button type="button" class="btn ' + api.escapeHtml(opts.confirmClass || "btn-primary") + '" id="btnSheetOk">' + api.escapeHtml(opts.confirmText || "確定") + "</button>" +
