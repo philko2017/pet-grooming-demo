@@ -284,12 +284,46 @@
   }
 
   function renderBookingSettings(cur) {
+    const defaultBh = {
+      "0": [["10:00", "12:30"], ["13:30", "19:00"]],
+      "1": [],
+      "2": [["10:00", "12:30"], ["13:30", "19:00"]],
+      "3": [["10:00", "12:30"], ["13:30", "19:00"]],
+      "4": [["10:00", "12:30"], ["13:30", "19:00"]],
+      "5": [["10:00", "12:30"], ["13:30", "19:00"]],
+      "6": [["10:00", "12:30"], ["13:30", "19:00"]]
+    };
+    const defaultServices = [
+      { name: "基礎洗澡", price: "" },
+      { name: "日常洗護", price: "" },
+      { name: "全身造型大美容", price: "" },
+      { name: "SPA 水療", price: "" },
+      { name: "局部修剪", price: "" },
+      { name: "剪指甲／清耳朵", price: "" }
+    ];
+    const cloneBh = function (src) {
+      const out = {};
+      for (let d = 0; d <= 6; d++) {
+        const k = String(d);
+        const arr = src && Array.isArray(src[k]) ? src[k] : defaultBh[k];
+        out[k] = arr.map(function (w) { return [String(w[0] || "10:00"), String(w[1] || "19:00")]; });
+      }
+      return out;
+    };
     const form = {
       deposit: String(cur.deposit === undefined ? 300 : cur.deposit),
       deadlineHours: String(cur.deadlineHours || 24),
       bankAccount: String(cur.bankAccount || ""),
       needShopConfirm: Boolean(cur.needShopConfirm),
-      notifyStaff: cur.notifyStaff !== false
+      notifyStaff: cur.notifyStaff !== false,
+      stepMin: String(cur.stepMin || 60),
+      capacity: String(cur.capacity || 2),
+      daysAhead: String(cur.daysAhead || 14),
+      minNoticeHours: String(cur.minNoticeHours === undefined ? 2 : cur.minNoticeHours),
+      businessHours: cloneBh(cur.businessHours),
+      serviceCatalog: Array.isArray(cur.serviceCatalog) && cur.serviceCatalog.length
+        ? cur.serviceCatalog.map(function (s) { return { name: String(s.name || ""), price: String(s.price || "") }; })
+        : defaultServices.map(function (s) { return Object.assign({}, s); })
     };
     const yesNo = function (name, val) {
       return '<div class="chips-grid">' +
@@ -297,11 +331,16 @@
         '<button type="button" class="chip ' + (!val ? "selected" : "") + '" data-bs-yn="' + name + '" data-val="0">否</button>' +
         "</div>";
     };
+    const dayOrder = [
+      { k: "1", label: "週一" }, { k: "2", label: "週二" }, { k: "3", label: "週三" },
+      { k: "4", label: "週四" }, { k: "5", label: "週五" }, { k: "6", label: "週六" }, { k: "0", label: "週日" }
+    ];
+
     mainEl.innerHTML =
       '<button type="button" class="btn btn-secondary btn-sm" id="btnBsBack" style="margin-bottom:10px;">‹ 返回新預約</button>' +
       '<div class="card">' +
-      '  <h2 class="card-title">⚙️ 預約設定</h2>' +
-      '  <p class="field-hint" style="margin:0 0 12px;">改完按「儲存」就生效，下一筆線上預約會照新的設定。已經送出的預約不會變。</p>' +
+      '  <h2 class="card-title">⚙️ 預約與訂金設定</h2>' +
+      '  <p class="field-hint" style="margin:0 0 12px;">改完按最底下「儲存全部設定」就生效，新的線上預約會照新設定計算。</p>' +
       '  <div class="form-group">' +
       '    <label class="form-label" for="bsDeposit">訂金金額（元）</label>' +
       '    <input class="form-input" id="bsDeposit" type="number" inputmode="numeric" min="0" max="100000" step="1" value="' + api.escapeHtml(form.deposit) + '">' +
@@ -324,12 +363,232 @@
       '    <label class="form-label">收到訂金後還要店家按「確認預約」嗎？</label>' + yesNo("needShopConfirm", form.needShopConfirm) +
       '    <p class="field-hint">選「否」：按「確認收款」後預約就成立。</p>' +
       "  </div>" +
-      '  <div class="form-group">' +
+      '  <div class="form-group" style="margin-bottom:0;">' +
       '    <label class="form-label">有新預約時用 LINE 通知店家嗎？</label>' + yesNo("notifyStaff", form.notifyStaff) +
       '    <p class="field-hint">新預約、客人回報匯款、逾期自動取消時，推播給店家名單裡啟用的人。</p>' +
       "  </div>" +
-      '  <button type="button" class="btn btn-primary btn-block" id="btnBsSave">儲存</button>' +
-      "</div>";
+      "</div>" +
+      '<div class="card">' +
+      '  <h2 class="card-title">🕒 營業時間、公休日與名額</h2>' +
+      '  <div class="form-group">' +
+      '    <label class="form-label" for="bsStepMin">時段間隔（分鐘）</label>' +
+      '    <div class="chips-grid" style="margin-bottom:8px;" id="bsStepChips">' +
+      [30, 60, 90, 120].map(function (m) {
+        return '<button type="button" class="chip chip-sm ' + (Number(form.stepMin) === m ? "selected" : "") + '" data-step-preset="' + m + '">' + m + " 分鐘</button>";
+      }).join("") +
+      "    </div>" +
+      '    <input class="form-input" id="bsStepMin" type="number" inputmode="numeric" min="15" max="240" step="5" value="' + api.escapeHtml(form.stepMin) + '">' +
+      "  </div>" +
+      '  <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+      '    <div class="form-group">' +
+      '      <label class="form-label" for="bsCapacity">同時段名額（隻）</label>' +
+      '      <input class="form-input" id="bsCapacity" type="number" inputmode="numeric" min="1" max="20" step="1" value="' + api.escapeHtml(form.capacity) + '">' +
+      "    </div>" +
+      '    <div class="form-group">' +
+      '      <label class="form-label" for="bsDaysAhead">開放幾天內預約</label>' +
+      '      <input class="form-input" id="bsDaysAhead" type="number" inputmode="numeric" min="1" max="31" step="1" value="' + api.escapeHtml(form.daysAhead) + '">' +
+      "    </div>" +
+      "  </div>" +
+      '  <div class="form-group">' +
+      '    <label class="form-label" for="bsMinNotice">最晚提前幾小時預約</label>' +
+      '    <input class="form-input" id="bsMinNotice" type="number" inputmode="decimal" min="0" max="72" step="0.5" value="' + api.escapeHtml(form.minNoticeHours) + '">' +
+      '    <p class="field-hint">例：填 2 代表客人只能約 2 小時之後的時段。</p>' +
+      "  </div>" +
+      '  <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 8px;">' +
+      '    <label class="form-label" style="margin:0;">每週營業與公休日</label>' +
+      '    <button type="button" class="btn btn-outline btn-sm" id="btnCopyBhAll">將首個營業日套用到全部</button>' +
+      "  </div>" +
+      '  <div id="bsBhList"></div>' +
+      "</div>" +
+      '<div class="card">' +
+      '  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+      '    <h2 class="card-title" style="margin:0;">✂️ 服務項目與價格</h2>' +
+      '    <button type="button" class="btn btn-outline btn-sm" id="btnAddSvc">＋ 新增項目</button>' +
+      "  </div>" +
+      '  <p class="field-hint" style="margin:0 0 10px;">價格可填數字或文字（如「600」、「500起」），留空代表依現場報價。</p>' +
+      '  <div id="bsSvcList"></div>' +
+      "</div>" +
+      '<button type="button" class="btn btn-primary btn-block" id="btnBsSave" style="margin-bottom:16px;">儲存全部設定</button>';
+
+    const bhListEl = document.getElementById("bsBhList");
+    const svcListEl = document.getElementById("bsSvcList");
+
+    const captureBhInputs = function () {
+      bhListEl.querySelectorAll("[data-bh-day]").forEach(function (row) {
+        const k = row.getAttribute("data-bh-day");
+        if (!form.businessHours[k] || !form.businessHours[k].length) return;
+        const next = [];
+        row.querySelectorAll("[data-bh-win]").forEach(function (wEl) {
+          const s = wEl.querySelector("[data-bh-start]").value || "10:00";
+          const e = wEl.querySelector("[data-bh-end]").value || "19:00";
+          next.push([s, e]);
+        });
+        form.businessHours[k] = next;
+      });
+    };
+
+    const renderBhList = function () {
+      bhListEl.innerHTML = dayOrder.map(function (d) {
+        const wins = form.businessHours[d.k] || [];
+        const isOpen = wins.length > 0;
+        let winHtml = "";
+        if (isOpen) {
+          winHtml = wins.map(function (w, idx) {
+            return (
+              '<div data-bh-win="' + idx + '" style="display:flex;align-items:center;gap:6px;margin-top:6px;">' +
+              '  <input class="form-input" style="padding:6px 8px;flex:1;" type="time" data-bh-start value="' + api.escapeHtml(w[0]) + '">' +
+              '  <span>～</span>' +
+              '  <input class="form-input" style="padding:6px 8px;flex:1;" type="time" data-bh-end value="' + api.escapeHtml(w[1]) + '">' +
+              (idx > 0
+                ? '<button type="button" class="btn btn-outline btn-sm" data-bh-delwin="' + d.k + ":" + idx + '">✕</button>'
+                : (wins.length === 1
+                  ? '<button type="button" class="btn btn-outline btn-sm" data-bh-addwin="' + d.k + '" title="拆兩段（如加午休）">＋午休</button>'
+                  : "")) +
+              "</div>"
+            );
+          }).join("");
+        }
+        return (
+          '<div data-bh-day="' + d.k + '" style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px;background:' + (isOpen ? "#FFF" : "#F8F6F2") + ';">' +
+          '  <div style="display:flex;justify-content:space-between;align-items:center;">' +
+          '    <strong>' + d.label + "</strong>" +
+          '    <button type="button" class="chip chip-sm ' + (isOpen ? "selected" : "") + '" data-bh-toggle="' + d.k + '">' + (isOpen ? "營業中" : "公休") + "</button>" +
+          "  </div>" +
+          winHtml +
+          "</div>"
+        );
+      }).join("");
+
+      bhListEl.querySelectorAll("[data-bh-toggle]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          captureBhInputs();
+          const k = btn.getAttribute("data-bh-toggle");
+          if (form.businessHours[k] && form.businessHours[k].length) {
+            form.businessHours[k] = [];
+          } else {
+            form.businessHours[k] = [["10:00", "12:30"], ["13:30", "19:00"]];
+          }
+          renderBhList();
+        });
+      });
+      bhListEl.querySelectorAll("[data-bh-addwin]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          captureBhInputs();
+          const k = btn.getAttribute("data-bh-addwin");
+          if (form.businessHours[k].length < 4) {
+            form.businessHours[k].push(["13:30", "19:00"]);
+            renderBhList();
+          }
+        });
+      });
+      bhListEl.querySelectorAll("[data-bh-delwin]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          captureBhInputs();
+          const parts = btn.getAttribute("data-bh-delwin").split(":");
+          const k = parts[0], idx = Number(parts[1]);
+          form.businessHours[k].splice(idx, 1);
+          renderBhList();
+        });
+      });
+    };
+
+    const captureSvcInputs = function () {
+      const next = [];
+      svcListEl.querySelectorAll("[data-svc-row]").forEach(function (row) {
+        next.push({
+          name: row.querySelector("[data-svc-name]").value,
+          price: row.querySelector("[data-svc-price]").value
+        });
+      });
+      if (next.length) form.serviceCatalog = next;
+    };
+
+    const renderSvcList = function () {
+      svcListEl.innerHTML = form.serviceCatalog.map(function (sv, idx) {
+        return (
+          '<div data-svc-row="' + idx + '" style="border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin-bottom:8px;">' +
+          '  <div style="display:flex;gap:6px;margin-bottom:6px;">' +
+          '    <input class="form-input" style="flex:2;" maxlength="40" placeholder="服務名稱（如：基礎洗澡）" data-svc-name value="' + api.escapeHtml(sv.name) + '">' +
+          '    <input class="form-input" style="flex:1;" maxlength="30" placeholder="價格（選填）" data-svc-price value="' + api.escapeHtml(sv.price) + '">' +
+          "  </div>" +
+          '  <div style="display:flex;justify-content:flex-end;gap:6px;">' +
+          (idx > 0 ? '<button type="button" class="btn btn-outline btn-sm" data-svc-up="' + idx + '">↑</button>' : "") +
+          (idx < form.serviceCatalog.length - 1 ? '<button type="button" class="btn btn-outline btn-sm" data-svc-down="' + idx + '">↓</button>' : "") +
+          (form.serviceCatalog.length > 1 ? '<button type="button" class="btn btn-outline btn-sm" data-svc-del="' + idx + '">刪除</button>' : "") +
+          "  </div>" +
+          "</div>"
+        );
+      }).join("");
+
+      svcListEl.querySelectorAll("[data-svc-up]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          captureSvcInputs();
+          const i = Number(b.getAttribute("data-svc-up"));
+          const tmp = form.serviceCatalog[i - 1];
+          form.serviceCatalog[i - 1] = form.serviceCatalog[i];
+          form.serviceCatalog[i] = tmp;
+          renderSvcList();
+        });
+      });
+      svcListEl.querySelectorAll("[data-svc-down]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          captureSvcInputs();
+          const i = Number(b.getAttribute("data-svc-down"));
+          const tmp = form.serviceCatalog[i + 1];
+          form.serviceCatalog[i + 1] = form.serviceCatalog[i];
+          form.serviceCatalog[i] = tmp;
+          renderSvcList();
+        });
+      });
+      svcListEl.querySelectorAll("[data-svc-del]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          captureSvcInputs();
+          const i = Number(b.getAttribute("data-svc-del"));
+          if (form.serviceCatalog.length > 1) {
+            form.serviceCatalog.splice(i, 1);
+            renderSvcList();
+          }
+        });
+      });
+    };
+
+    renderBhList();
+    renderSvcList();
+
+    document.getElementById("btnCopyBhAll").addEventListener("click", function () {
+      captureBhInputs();
+      let src = null;
+      for (let i = 0; i < dayOrder.length; i++) {
+        const w = form.businessHours[dayOrder[i].k];
+        if (w && w.length) { src = w; break; }
+      }
+      if (!src) return api.showToast("目前沒有營業中的日期可套用");
+      dayOrder.forEach(function (d) {
+        if (form.businessHours[d.k] && form.businessHours[d.k].length) {
+          form.businessHours[d.k] = src.map(function (w) { return [w[0], w[1]]; });
+        }
+      });
+      renderBhList();
+      api.showToast("已套用到所有營業日");
+    });
+
+    document.getElementById("btnAddSvc").addEventListener("click", function () {
+      captureSvcInputs();
+      if (form.serviceCatalog.length >= 30) return api.showToast("最多 30 個服務項目");
+      form.serviceCatalog.push({ name: "", price: "" });
+      renderSvcList();
+    });
+
+    const stepInput = document.getElementById("bsStepMin");
+    mainEl.querySelectorAll("[data-step-preset]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const v = btn.getAttribute("data-step-preset");
+        stepInput.value = v;
+        mainEl.querySelectorAll("[data-step-preset]").forEach(function (b) {
+          b.classList.toggle("selected", b.getAttribute("data-step-preset") === v);
+        });
+      });
+    });
 
     const bankEl = document.getElementById("bsBank");
     const previewEl = document.getElementById("bsBankPreview");
@@ -354,16 +613,45 @@
 
     const saveBtn = document.getElementById("btnBsSave");
     saveBtn.addEventListener("click", async function () {
+      captureBhInputs();
+      captureSvcInputs();
       const deposit = String(document.getElementById("bsDeposit").value || "").trim();
       const hours = String(document.getElementById("bsHours").value || "").trim();
       const bank = bankEl.value.trim();
+      const stepMin = String(stepInput.value || "").trim();
+      const capacity = String(document.getElementById("bsCapacity").value || "").trim();
+      const daysAhead = String(document.getElementById("bsDaysAhead").value || "").trim();
+      const minNotice = String(document.getElementById("bsMinNotice").value || "").trim();
+
       if (!/^\d+$/.test(deposit)) return api.showToast("訂金金額請填整數（0＝不收訂金）");
       if (!/^\d+$/.test(hours) || Number(hours) < 1 || Number(hours) > 336) return api.showToast("付款期限請填 1～336 小時");
       if (Number(deposit) > 0 && !bank) return api.showToast("有收訂金時，請填寫匯款帳號");
+      if (!/^\d+$/.test(stepMin) || Number(stepMin) < 15 || Number(stepMin) > 240) return api.showToast("時段間隔請填 15～240 分鐘");
+      if (!/^\d+$/.test(capacity) || Number(capacity) < 1 || Number(capacity) > 20) return api.showToast("同時段名額請填 1～20 隻");
+      if (!/^\d+$/.test(daysAhead) || Number(daysAhead) < 1 || Number(daysAhead) > 31) return api.showToast("開放預約天數請填 1～31 天");
+      if (minNotice === "" || isNaN(Number(minNotice)) || Number(minNotice) < 0 || Number(minNotice) > 72) return api.showToast("最晚提前時數請填 0～72 小時");
+
+      for (let i = 0; i < dayOrder.length; i++) {
+        const d = dayOrder[i];
+        const wins = form.businessHours[d.k] || [];
+        for (let j = 0; j < wins.length; j++) {
+          if (!wins[j][0] || !wins[j][1] || wins[j][1] <= wins[j][0]) {
+            return api.showToast(d.label + " 的結束時間必須晚於開始時間");
+          }
+        }
+      }
+      const cleanServices = form.serviceCatalog.map(function (s) {
+        return { name: String(s.name || "").trim(), price: String(s.price || "").trim() };
+      }).filter(function (s) { return Boolean(s.name); });
+      if (!cleanServices.length) return api.showToast("至少要有 1 個服務項目");
+
+      const closedLabels = dayOrder.filter(function (d) { return !(form.businessHours[d.k] || []).length; }).map(function (d) { return d.label; });
       const ok = await confirmSheet(
-        "確認儲存預約設定",
-        "訂金 NT$ " + Number(deposit) + "、付款期限 " + Number(hours) + " 小時\n匯款帳號：" + (bank || "（未填）") +
-        "\n需店家確認：" + (form.needShopConfirm ? "是" : "否") + "、LINE 通知店家：" + (form.notifyStaff ? "是" : "否"),
+        "確認儲存全部設定",
+        "訂金 NT$ " + Number(deposit) + "、付款期限 " + Number(hours) + " 小時\n" +
+        "時段間隔 " + Number(stepMin) + " 分、同時段名額 " + Number(capacity) + " 隻、開放 " + Number(daysAhead) + " 天\n" +
+        "公休日：" + (closedLabels.length ? closedLabels.join("、") : "無") + "\n" +
+        "服務項目：共 " + cleanServices.length + " 項",
         { confirmText: "儲存" }
       );
       if (!ok) return;
@@ -371,15 +659,21 @@
       saveBtn.textContent = "儲存中…";
       const res = await api.apiPost("staff_booking_settings", {
         op: "save",
-        settings: { deposit: deposit, deadlineHours: hours, bankAccount: bank, needShopConfirm: form.needShopConfirm, notifyStaff: form.notifyStaff }
+        settings: {
+          deposit: deposit, deadlineHours: hours, bankAccount: bank,
+          needShopConfirm: form.needShopConfirm, notifyStaff: form.notifyStaff,
+          stepMin: Number(stepMin), capacity: Number(capacity),
+          daysAhead: Number(daysAhead), minNoticeHours: Number(minNotice),
+          businessHours: form.businessHours, serviceCatalog: cleanServices
+        }
       }, authCtx);
       if (!res || !res.ok) {
         saveBtn.disabled = false;
-        saveBtn.textContent = "儲存";
+        saveBtn.textContent = "儲存全部設定";
         api.showToast(api.errorText(res && res.error, res && res.message));
         return;
       }
-      api.showToast("✅ 預約設定已儲存");
+      api.showToast("✅ 全部設定已儲存");
       renderBookingSettings(res.settings || {});
     });
   }

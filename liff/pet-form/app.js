@@ -21,10 +21,21 @@
     "心絲蟲", "手術外傷未癒合", "髖關節問題", "皮膚敏感／過敏",
     "傳染性疾病", "懷孕"
   ];
-  const SERVICE_OPTIONS = [
-    "基礎洗澡", "日常洗護", "全身造型大美容", "SPA 水療",
-    "局部修剪", "剪指甲／清耳朵"
+  let serviceCatalog = [
+    { name: "基礎洗澡", price: "" },
+    { name: "日常洗護", price: "" },
+    { name: "全身造型大美容", price: "" },
+    { name: "SPA 水療", price: "" },
+    { name: "局部修剪", price: "" },
+    { name: "剪指甲／清耳朵", price: "" }
   ];
+  function applyServiceCatalog(list) {
+    if (Array.isArray(list) && list.length) {
+      serviceCatalog = list.map(function (it) {
+        return typeof it === "string" ? { name: it, price: "" } : { name: String(it.name || ""), price: String(it.price || "") };
+      }).filter(function (it) { return Boolean(it.name); });
+    }
+  }
   const TIME_CHIPS = ["10:00", "11:00", "13:30", "14:30", "15:30", "16:30", "17:30"];
 
   let authCtx = null;
@@ -467,9 +478,10 @@
         '<div class="form-group" style="margin-bottom:0;">' +
         '  <label class="form-label">本次服務項目（可複選或自填）<span class="req-star">*</span></label>' +
         '  <div class="chips-grid" style="margin-bottom:8px;">' +
-        SERVICE_OPTIONS.map(function (sv) {
-          const sel = state.booking.serviceTags.indexOf(sv) !== -1;
-          return '<button type="button" class="chip chip-sm ' + (sel ? "selected" : "") + '" data-service="' + api.escapeHtml(sv) + '">' + api.escapeHtml(sv) + "</button>";
+        serviceCatalog.map(function (sv) {
+          const sel = state.booking.serviceTags.indexOf(sv.name) !== -1;
+          const label = sv.name + (sv.price ? "（$" + sv.price + "）" : "");
+          return '<button type="button" class="chip chip-sm ' + (sel ? "selected" : "") + '" data-service="' + api.escapeHtml(sv.name) + '">' + api.escapeHtml(label) + "</button>";
         }).join("") +
         "  </div>" +
         '  <input class="form-input" id="inServiceCustom" placeholder="其他指定項目或加購（選填，如刷牙、去廢毛）" value="' + api.escapeHtml(state.booking.serviceCustom) + '">' +
@@ -922,6 +934,7 @@
       renderFullError(api.errorText(prof && prof.error, prof && prof.message));
       return;
     }
+    applyServiceCatalog(prof.serviceCatalog);
 
     if (!prof.isNew && prof.owner) {
       state.isNew = false;

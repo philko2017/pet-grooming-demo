@@ -13,10 +13,21 @@
   const api = window.PwcApi;
   const LIFF_ID = (cfg.LIFF_IDS && cfg.LIFF_IDS.SLOTS) || "";
 
-  const SERVICE_OPTIONS = [
-    "基礎洗澡", "日常洗護", "全身造型大美容", "SPA 水療",
-    "局部修剪", "剪指甲／清耳朵"
+  let serviceCatalog = [
+    { name: "基礎洗澡", price: "" },
+    { name: "日常洗護", price: "" },
+    { name: "全身造型大美容", price: "" },
+    { name: "SPA 水療", price: "" },
+    { name: "局部修剪", price: "" },
+    { name: "剪指甲／清耳朵", price: "" }
   ];
+  function applyServiceCatalog(list) {
+    if (Array.isArray(list) && list.length) {
+      serviceCatalog = list.map(function (it) {
+        return typeof it === "string" ? { name: it, price: "" } : { name: String(it.name || ""), price: String(it.price || "") };
+      }).filter(function (it) { return Boolean(it.name); });
+    }
+  }
 
   const mainEl = document.getElementById("slotsMain");
   const refreshBtn = document.getElementById("btnRefresh");
@@ -275,6 +286,7 @@
       return;
     }
     slotsPayload = res;
+    applyServiceCatalog(res.serviceCatalog);
     renderSlots();
   }
 
@@ -312,6 +324,7 @@
       renderError(api.errorText(prof && prof.error, prof && prof.message), function () { startBooking(date, time); });
       return;
     }
+    applyServiceCatalog(prof.serviceCatalog);
     if (prof.isNew || !prof.pets || prof.pets.length === 0) {
       renderNeedForm(date, time, prof.isNew);
       return;
@@ -398,9 +411,10 @@
     html.push('<h2 class="card-title">✂️ 服務項目<span class="req-star">*</span></h2>');
     html.push(
       '<div class="chips-grid" style="margin-bottom:8px;">' +
-      SERVICE_OPTIONS.map(function (sv) {
-        const sel = form.serviceTags.indexOf(sv) !== -1;
-        return '<button type="button" class="chip chip-sm ' + (sel ? "selected" : "") + '" data-service="' + api.escapeHtml(sv) + '">' + api.escapeHtml(sv) + "</button>";
+      serviceCatalog.map(function (sv) {
+        const sel = form.serviceTags.indexOf(sv.name) !== -1;
+        const label = sv.name + (sv.price ? "（$" + sv.price + "）" : "");
+        return '<button type="button" class="chip chip-sm ' + (sel ? "selected" : "") + '" data-service="' + api.escapeHtml(sv.name) + '">' + api.escapeHtml(label) + "</button>";
       }).join("") +
       "</div>" +
       '<input class="form-input" id="inServiceCustom" placeholder="其他指定項目或加購（選填）" value="' + api.escapeHtml(form.serviceCustom) + '">'
