@@ -436,22 +436,34 @@
         "</div></div>"
       );
     } else if (state.step === 4) {
+      const slotsBase = (cfg.PAGES && cfg.PAGES.SLOTS) || "../pet-slots/";
       html.push('<div class="card">');
       html.push('<h2 class="card-title">✂️ Step 4-1｜本次預約時間與服務</h2>');
+      if (state.fromSlots) {
+        html.push(
+          '<div class="notice-banner" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">' +
+          '  <div><strong>📅 已選預約時段</strong><br>' + api.escapeHtml(state.booking.date + " " + state.booking.time) + "</div>" +
+          '  <a class="btn btn-outline btn-sm" href="' + api.escapeHtml(slotsBase) + '">重選時段</a>' +
+          "</div>"
+        );
+      } else {
+        html.push(
+          '<div class="form-group">' +
+          '  <label class="form-label" for="inBookDate">預約日期<span class="req-star">*</span></label>' +
+          '  <input class="form-input" id="inBookDate" type="date" value="' + api.escapeHtml(state.booking.date) + '">' +
+          "</div>" +
+          '<div class="form-group">' +
+          '  <label class="form-label" for="inBookTime">預約時段<span class="req-star">*</span></label>' +
+          '  <div class="chips-grid" style="margin-bottom:8px;">' +
+          TIME_CHIPS.map(function (t) {
+            return '<button type="button" class="chip chip-sm ' + (state.booking.time === t ? "selected" : "") + '" data-time="' + t + '">' + t + "</button>";
+          }).join("") +
+          "  </div>" +
+          '  <input class="form-input" id="inBookTime" type="time" value="' + api.escapeHtml(state.booking.time) + '">' +
+          "</div>"
+        );
+      }
       html.push(
-        '<div class="form-group">' +
-        '  <label class="form-label" for="inBookDate">預約日期<span class="req-star">*</span></label>' +
-        '  <input class="form-input" id="inBookDate" type="date" value="' + api.escapeHtml(state.booking.date) + '">' +
-        "</div>" +
-        '<div class="form-group">' +
-        '  <label class="form-label" for="inBookTime">預約時段<span class="req-star">*</span></label>' +
-        '  <div class="chips-grid" style="margin-bottom:8px;">' +
-        TIME_CHIPS.map(function (t) {
-          return '<button type="button" class="chip chip-sm ' + (state.booking.time === t ? "selected" : "") + '" data-time="' + t + '">' + t + "</button>";
-        }).join("") +
-        "  </div>" +
-        '  <input class="form-input" id="inBookTime" type="time" value="' + api.escapeHtml(state.booking.time) + '">' +
-        "</div>" +
         '<div class="form-group" style="margin-bottom:0;">' +
         '  <label class="form-label">本次服務項目（可複選或自填）<span class="req-star">*</span></label>' +
         '  <div class="chips-grid" style="margin-bottom:8px;">' +
@@ -840,7 +852,11 @@
       html.push('<div class="notice-banner" style="text-align:left;">資料已儲存！顧客單 PDF 正在補產中，到店後店家會幫您處理喔。</div>');
     }
     if (r.pendingBind) {
-      html.push('<div class="notice-banner" style="text-align:left;">因核對既有電話資料中，店員確認後就會幫您把過去的紀錄連起來喔～</div>');
+      html.push(
+        '<div class="notice-banner" style="text-align:left;">因核對既有電話資料中，店員確認後就會幫您把過去的紀錄連起來喔～' +
+        (state.fromSlots ? "（若急著確認該時段，可直接傳訊或來電給我們）" : "") +
+        "</div>"
+      );
     }
     html.push('<p class="muted" style="margin:8px 0 18px;">溫莎城堡寵物沙龍期待與您和 ' + api.escapeHtml(state.pet.name) + " 見面，到店時再麻煩於櫃檯簽名確認即可。</p>");
     html.push(
@@ -887,6 +903,7 @@
     const qDate = api.getParam("date");
     const qTime = api.getParam("time");
     const qPet = api.getParam("pet");
+    const qNewPet = api.getParam("newPet") === "1";
     if (/^\d{4}-\d{2}-\d{2}$/.test(qDate)) {
       state.fromUrlDate = qDate;
       state.booking.date = qDate;
@@ -896,7 +913,7 @@
       state.booking.time = qTime;
     }
     if (qPet) state.fromUrlPet = qPet;
-    // 從查空檔頁導來的新客人：填完自動回到查空檔頁確認預約
+    // 從查空檔頁導來的新客人或新增毛孩：填完自動回到查空檔頁確認預約
     state.fromSlots = api.getParam("from") === "slots" && Boolean(state.fromUrlDate && state.fromUrlTime);
 
     state.requestId = newRequestId();
@@ -921,6 +938,12 @@
         note: prof.owner.note || ""
       });
       state.pets = prof.pets || [];
+      if (qNewPet) {
+        resetPetForAnother();
+        state.step = 3;
+        renderStep();
+        return;
+      }
       if (state.fromUrlPet && state.pets.length > 0) {
         const targetNorm = normalizePetSimple(state.fromUrlPet);
         const hit = state.pets.find(function (p) { return normalizePetSimple(p.name) === targetNorm; });

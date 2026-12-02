@@ -320,16 +320,24 @@
     form.pets = prof.pets;
     form.ownerName = (prof.owner && prof.owner.name) || "";
     if (!form.petId || !prof.pets.some(function (p) { return p.petId === form.petId; })) {
-      form.petId = prof.pets.length === 1 ? prof.pets[0].petId : "";
+      if (prof.pets.length === 1) {
+        form.petId = prof.pets[0].petId;
+      } else {
+        const recent = prof.pets
+          .filter(function (p) { return p.lastVisitDate; })
+          .sort(function (a, b) { return String(b.lastVisitDate).localeCompare(String(a.lastVisitDate)); })[0];
+        form.petId = recent ? recent.petId : "";
+      }
     }
     form.requestId = newRequestId();
     renderBookForm();
   }
 
-  function formUrlForNewCustomer(date, time) {
+  function formUrlForBooking(date, time, isNewPet) {
     const base = (cfg.PAGES && cfg.PAGES.FORM_LIFF) || "../pet-form/";
     return base + (base.indexOf("?") === -1 ? "?" : "&") +
-      "date=" + encodeURIComponent(date) + "&time=" + encodeURIComponent(time) + "&from=slots";
+      "date=" + encodeURIComponent(date) + "&time=" + encodeURIComponent(time) + "&from=slots" +
+      (isNewPet ? "&newPet=1" : "");
   }
 
   function renderNeedForm(date, time, isNew) {
@@ -338,8 +346,8 @@
       '  <div class="state-emoji">📝</div>' +
       '  <h2 style="margin:0 0 8px;color:var(--primary-dark);">' + (isNew ? "第一次預約，請先填顧客單" : "請先幫毛孩建檔") + "</h2>" +
       '  <p style="margin:0 0 6px;">您選的時段：<strong>' + api.escapeHtml(slotLabel(date, time)) + "</strong></p>" +
-      '  <p class="muted" style="margin:0 0 16px;">填完毛孩資料後會自動回到這裡確認預約，不用重選時段。</p>' +
-      '  <a class="btn btn-primary btn-block" href="' + api.escapeHtml(formUrlForNewCustomer(date, time)) + '">填寫顧客單 ›</a>' +
+      '  <p class="muted" style="margin:0 0 16px;">' + (isNew ? "約需 1～2 分鐘填寫毛孩安全資料，之後來預約只要 10 秒！填完後會自動回到這裡確認預約，不用重選時段。" : "填完毛孩資料後會自動回到這裡確認預約，不用重選時段。") + "</p>" +
+      '  <a class="btn btn-primary btn-block" href="' + api.escapeHtml(formUrlForBooking(date, time, !isNew)) + '">' + (isNew ? "填寫顧客單 ›" : "＋ 新增毛孩資料 ›") + "</a>" +
       '  <button type="button" class="btn btn-outline btn-block" style="margin-top:10px;" id="btnBackSlots">重新選時段</button>' +
       "</div>";
     setFooter("");
@@ -370,16 +378,20 @@
     html.push('<h2 class="card-title">🐾 要來的毛孩<span class="req-star">*</span></h2>');
     form.pets.forEach(function (p) {
       const active = form.petId === p.petId;
+      const lastStr = p.lastVisitDate ? '<div class="muted" style="font-size:12px;margin-top:4px;">上次來玩：' + api.escapeHtml(String(p.lastVisitDate).replace(/-/g, "/")) + "</div>" : "";
       html.push(
         '<div class="card" style="cursor:pointer;border-width:2px;border-color:' + (active ? "var(--primary)" : "var(--border)") + ';background:' + (active ? "#FFFDF9" : "#FFF") + ';" data-pick-pet="' + api.escapeHtml(p.petId) + '">' +
         '  <div style="display:flex;justify-content:space-between;align-items:center;">' +
         '    <strong style="font-size:17px;">' + (active ? "✓ " : "") + (p.species === "貓" ? "🐱 " : "🐶 ") + api.escapeHtml(p.name) + "</strong>" +
         '    <span class="pill">' + api.escapeHtml(p.species || "") + (p.breed ? "・" + api.escapeHtml(p.breed) : "") + (p.size ? "・" + api.escapeHtml(p.size) : "") + "</span>" +
         "  </div>" +
+        lastStr +
         "</div>"
       );
     });
-    html.push('<p class="field-hint">要帶新的毛孩？請先到「填顧客單」幫牠建檔。</p>');
+    html.push(
+      '<a class="btn btn-outline btn-block" style="margin-top:4px;" href="' + api.escapeHtml(formUrlForBooking(form.date, form.time, true)) + '">＋ 新增毛孩資料（將保留此時段）</a>'
+    );
     html.push("</div>");
 
     html.push('<div class="card">');
@@ -526,14 +538,19 @@
   function renderDone(res) {
     setUrlParams({});
     const b = res.booking || {};
+    const hasMultiPets = form.pets && form.pets.length > 1;
     setHeader(b.status === "待付訂金" ? "時段已幫您保留" : "預約已送出", slotLabel(b.date, b.time), false);
     mainEl.innerHTML =
       '<div class="card" style="text-align:center;padding:18px 16px;">' +
       '  <div class="state-emoji">🎉</div>' +
       '  <h2 style="margin:0 0 6px;color:var(--primary-dark);">' + (res.alreadyBooked ? "這個時段已經幫您預約好了" : "預約成功！") + "</h2>" +
       (b.status === "待付訂金"
-        ? '  <p style="margin:0;">請在 <strong>' + api.escapeHtml(b.deadline) + "</strong> 前匯款訂金 <strong>NT$ " + api.escapeHtml(String(b.deposit)) + "</strong>，並在下方回報帳號末五碼。</p>"
+        ? '  <p style="margin:0 0 6px;">請在 <strong>' + api.escapeHtml(b.deadline) + "</strong> 前匯款訂金 <strong>NT$ " + api.escapeHtml(String(b.deposit)) + "</strong>，並在下方回報帳號末五碼。</p>" +
+          '  <p class="muted" style="margin:0;font-size:13px;">若還沒轉帳，可先關閉視窗，轉完隨時到「我的紀錄」補填末五碼。</p>'
         : '  <p style="margin:0;">店家確認後就完成預約囉！</p>') +
+      (hasMultiPets && b.date
+        ? '  <button type="button" class="btn btn-outline btn-block" id="btnBookAnotherSameDay" style="margin-top:12px;">＋ 幫另一隻毛孩預約同一天</button>'
+        : "") +
       "</div>" +
       '<div id="bookingPayBox"></div>';
     window.PwcBookingPay.render(document.getElementById("bookingPayBox"), {
@@ -547,6 +564,15 @@
       '<a class="btn btn-primary" style="flex:2;" href="' + api.escapeHtml(recordsUrl) + '">查看我的紀錄</a>'
     );
     document.getElementById("btnDoneSlots").addEventListener("click", loadSlots);
+    const btnSameDay = document.getElementById("btnBookAnotherSameDay");
+    if (btnSameDay) {
+      btnSameDay.addEventListener("click", function () {
+        selectedDate = b.date;
+        selectedTime = "";
+        form.petId = "";
+        loadSlots();
+      });
+    }
   }
 
   // -------------------------------------------------------------------------

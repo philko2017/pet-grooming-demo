@@ -70,12 +70,22 @@
 
     const html = [];
     const bookings = data.bookings || [];
+    const slotsUrl = (cfg.PAGES && cfg.PAGES.SLOTS) || "../pet-slots/";
+    const formUrl = (cfg.PAGES && cfg.PAGES.FORM_LIFF) || "../pet-form/";
+    const newPetUrl = formUrl + (formUrl.indexOf("?") === -1 ? "?" : "&") + "newPet=1";
     if (bookings.length) {
       html.push('<h2 class="card-title" style="margin:4px 2px 8px;">🗓️ 我的預約</h2>');
       bookings.forEach(function (b, idx) {
         html.push('<div data-booking-idx="' + idx + '"></div>');
       });
       html.push('<h2 class="card-title" style="margin:14px 2px 8px;">🐾 毛孩紀錄</h2>');
+    } else {
+      html.push(
+        '<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">' +
+        '  <div><strong>🗓️ 還沒有近期預約</strong><div class="muted" style="font-size:13px;">看看最近還有哪些空檔吧～</div></div>' +
+        '  <a class="btn btn-primary btn-sm" href="' + api.escapeHtml(slotsUrl) + '">立即預約 ›</a>' +
+        "</div>"
+      );
     }
     pets.forEach(function (pet) {
       const emoji = pet.species === "貓" ? "🐱" : "🐶";
@@ -96,6 +106,12 @@
         "</div>"
       );
     });
+    html.push(
+      '<div style="margin-top:14px;display:flex;flex-direction:column;gap:8px;">' +
+      '  <a class="btn btn-primary btn-block" href="' + api.escapeHtml(slotsUrl) + '">📅 立即預約／查看空檔</a>' +
+      '  <a class="btn btn-outline btn-block" href="' + api.escapeHtml(newPetUrl) + '">＋ 新增毛孩資料</a>' +
+      "</div>"
+    );
 
     mainEl.innerHTML = html.join("");
     mainEl.querySelectorAll("[data-booking-idx]").forEach(function (box) {
