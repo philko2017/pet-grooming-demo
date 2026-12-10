@@ -916,6 +916,66 @@
     }
   }
 
+  const FONT_SCALE_KEY = "pwc_font_scale";
+  const FONT_SCALES = [
+    { id: "md", cls: "", label: "A 字級：標準" },
+    { id: "lg", cls: "pwc-font-lg", label: "A+ 大字" },
+    { id: "xl", cls: "pwc-font-xl", label: "A++ 特大" }
+  ];
+
+  function getSavedFontScale() {
+    try {
+      const v = localStorage.getItem(FONT_SCALE_KEY);
+      if (FONT_SCALES.some(function (s) { return s.id === v; })) return v;
+    } catch (_) {}
+    return "md";
+  }
+
+  function applyFontScale(id) {
+    const root = document.documentElement;
+    FONT_SCALES.forEach(function (s) {
+      if (s.cls) root.classList.remove(s.cls);
+    });
+    const found = FONT_SCALES.find(function (s) { return s.id === id; }) || FONT_SCALES[0];
+    if (found.cls) root.classList.add(found.cls);
+    try { localStorage.setItem(FONT_SCALE_KEY, found.id); } catch (_) {}
+    return found;
+  }
+
+  function mountFontToggle() {
+    if (document.getElementById("pwcFontToggle")) return;
+    const current = applyFontScale(getSavedFontScale());
+    const btn = document.createElement("button");
+    btn.id = "pwcFontToggle";
+    btn.type = "button";
+    btn.className = "font-size-btn";
+    btn.textContent = current.label;
+    btn.setAttribute("aria-label", "切換字體大小");
+    btn.addEventListener("click", function () {
+      const curId = getSavedFontScale();
+      const idx = FONT_SCALES.findIndex(function (s) { return s.id === curId; });
+      const next = FONT_SCALES[(idx + 1) % FONT_SCALES.length];
+      applyFontScale(next.id);
+      btn.textContent = next.label;
+      showToast("已切換為「" + next.label.replace(/^A\+* ?/, "") + "」");
+    });
+
+    const headerTop = document.querySelector(".app-header .header-top");
+    if (headerTop) {
+      headerTop.appendChild(btn);
+    } else {
+      btn.classList.add("is-floating");
+      document.body.appendChild(btn);
+    }
+  }
+
+  applyFontScale(getSavedFontScale());
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", mountFontToggle);
+  } else {
+    mountFontToggle();
+  }
+
   window.PwcApi = {
     escapeHtml: escapeHtml,
     getParam: getParam,
