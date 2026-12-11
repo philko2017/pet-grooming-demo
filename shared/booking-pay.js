@@ -29,6 +29,54 @@
   }
 
   /**
+   * 解析匯款帳號字串，拆出銀行代碼/名稱、帳號（純數字長帳號）與戶名。
+   */
+  function parseBankAccount(raw) {
+    const src = String(raw || "").trim();
+    if (!src) return { bank: "", accountDisplay: "", accountCopy: "", owner: "", raw: "" };
+
+    let working = src;
+
+    // 1. 先擷取「戶名」
+    let owner = "";
+    const ownerMatch = working.match(/[（(]?\s*戶名\s*[:：]?\s*([^（）()\n]+)[）)]?/);
+    if (ownerMatch) {
+      owner = ownerMatch[1].trim();
+      working = working.replace(ownerMatch[0], " ");
+    }
+
+    // 2. 找出所有數字/連字號候選，取純數字長度最長（且至少 6 碼）者作為帳號
+    const candidates = working.match(/\d[\d-]{4,}\d/g) || [];
+    let bestRaw = "";
+    let bestDigits = "";
+    for (let i = 0; i < candidates.length; i++) {
+      const digits = candidates[i].replace(/-/g, "");
+      if (digits.length >= 6 && digits.length > bestDigits.length) {
+        bestRaw = candidates[i];
+        bestDigits = digits;
+      }
+    }
+    if (bestRaw) {
+      working = working.replace(bestRaw, " ");
+    }
+
+    // 3. 清理剩餘文字作為銀行代碼／名稱
+    const bank = working
+      .replace(/(?:^|[\s\n])(?:銀行代碼|銀行|帳號|匯款帳號)\s*[:：]/g, " ")
+      .replace(/[（(]\s*[）)]/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    return {
+      bank: bank,
+      accountDisplay: bestRaw,
+      accountCopy: bestDigits || src,
+      owner: owner,
+      raw: src
+    };
+  }
+
+  /**
    * 在 container 畫出一筆預約卡片。
    * opts：{ booking, payment, authCtx, onChanged(newBooking) }
    */
@@ -59,12 +107,20 @@
       html.push('<div class="notice-banner" style="margin-top:10px;">' + api.escapeHtml(info.hint) + "</div>");
     }
 
+    const acctInfo = pay.bankAccount ? parseBankAccount(pay.bankAccount) : null;
     if (b.canReport && b.deposit > 0) {
-      if (pay.bankAccount) {
+      if (acctInfo) {
+        const lines = [];
+        if (acctInfo.bank) lines.push('<div><span class="muted">銀行：</span><strong>' + api.escapeHtml(acctInfo.bank) + "</strong></div>");
+        if (acctInfo.accountDisplay) lines.push('<div><span class="muted">帳號：</span><strong style="letter-spacing:0.5px;">' + api.escapeHtml(acctInfo.accountDisplay) + "</strong></div>");
+        if (acctInfo.owner) lines.push('<div><span class="muted">戶名：</span><strong>' + api.escapeHtml(acctInfo.owner) + "</strong></div>");
+        const acctHtml = lines.length >= 2
+          ? lines.join("")
+          : '<div style="font-weight:700;word-break:break-all;white-space:pre-wrap;">' + api.escapeHtml(pay.bankAccount) + "</div>";
         html.push(
           '<div class="pref-box" style="margin-top:10px;">' +
-          '  <div class="muted" style="margin-bottom:4px;">匯款帳號</div>' +
-          '  <div style="font-weight:700;word-break:break-all;white-space:pre-wrap;" id="' + uid + '_acct">' + api.escapeHtml(pay.bankAccount) + "</div>" +
+          '  <div class="muted" style="margin-bottom:6px;">匯款資訊</div>' +
+          '  <div style="display:flex;flex-direction:column;gap:4px;line-height:1.5;" id="' + uid + '_acct">' + acctHtml + "</div>" +
           '  <button type="button" class="btn btn-outline btn-sm" style="margin-top:8px;" id="' + uid + '_copy">複製帳號</button>' +
           "</div>"
         );
@@ -91,9 +147,9 @@
     const copyBtn = document.getElementById(uid + "_copy");
     if (copyBtn) {
       copyBtn.addEventListener("click", function () {
-        const text = pay.bankAccount || "";
+        const text = (acctInfo && acctInfo.accountCopy) || pay.bankAccount || "";
         if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(text).then(function () { api.showToast("已複製匯款帳號"); }, function () { api.showToast(text); });
+          navigator.clipboard.writeText(text).then(function () { api.showToast("已複製帳號：" + text); }, function () { api.showToast(text); });
         } else {
           api.showToast(text);
         }
