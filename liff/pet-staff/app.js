@@ -142,14 +142,13 @@
   function renderBookings(data, opts) {
     const list = data.bookings || [];
     const groups = [
-      { status: "待確認收款", title: "💰 待確認收款", hint: "客人已回報匯款，請對帳後按「確認收款」" },
-      { status: "待店家確認", title: "✅ 待店家確認", hint: "" },
-      { status: "待付訂金", title: "⏳ 等客人付訂金", hint: "逾期未付會在每小時檢查時自動取消並釋出時段" }
+      { status: "許願待確認", title: "🌟 待確認許願單", hint: "客人最多提供 3 個希望時段，確認其中 1 個後該時段會鎖定，其餘自動釋出" },
+      { status: "待店家確認", title: "✅ 待店家確認", hint: "" }
     ];
     const html = [];
     html.push(
       '<div style="display:flex;justify-content:space-between;align-items:center;margin:2px 2px 10px;">' +
-      '  <strong style="font-size:17px;">新預約／待確認收款</strong>' +
+      '  <strong style="font-size:17px;">新預約／許願單</strong>' +
       '  <span style="display:flex;gap:6px;">' +
       '    <button type="button" class="btn btn-secondary btn-sm" id="btnBookingSettings">⚙️ 預約設定</button>' +
       '    <button type="button" class="btn btn-outline btn-sm" id="btnBookingsRefresh">重新整理</button>' +
@@ -157,7 +156,7 @@
       "</div>"
     );
     if (!list.length) {
-      html.push('<div class="card" style="text-align:center;"><div class="state-emoji">🎉</div><p class="muted" style="margin:0;">目前沒有待處理的線上預約</p></div>');
+      html.push('<div class="card" style="text-align:center;"><div class="state-emoji">🎉</div><p class="muted" style="margin:0;">目前沒有待處理的許願單</p></div>');
     }
     groups.forEach(function (g) {
       const items = list.filter(function (b) { return b.status === g.status; });
@@ -168,36 +167,37 @@
         const id = api.escapeHtml(b.recordId);
         const safeDomId = String(b.recordId || "").replace(/[^A-Za-z0-9_-]/g, "");
         const st = api.escapeHtml(b.status);
+        const wishList = Array.isArray(b.wishSlots) && b.wishSlots.length
+          ? b.wishSlots
+          : (b.date ? [{ date: b.date, time: b.time }] : []);
         html.push('<div class="card" id="bk-' + api.escapeHtml(safeDomId) + '">');
         html.push(
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
-          '  <strong style="font-size:16px;">📅 ' + api.escapeHtml((b.date || "").replace(/-/g, "/")) + " " + api.escapeHtml(b.time) + "</strong>" +
-          (b.overdue ? '<span class="pill pill-red">已逾期</span>' : '<span class="pill">' + id + "</span>") +
+          '  <strong style="font-size:16px;">🐾 ' + api.escapeHtml(b.petName || "") + "・" + api.escapeHtml(b.service || "") + "</strong>" +
+          '  <span class="pill">' + id + "</span>" +
           "</div>"
         );
-        html.push('<div><strong>' + api.escapeHtml(b.petName || "") + "</strong>・" + api.escapeHtml(b.service || "") + "</div>");
         html.push(
           '<div class="muted" style="margin:4px 0;">' + api.escapeHtml(b.ownerName || "") + "　" +
           (b.phone ? '<a href="tel:' + api.escapeHtml(b.phone) + '">' + api.escapeHtml(b.phone) + "</a>" : "") + "</div>"
         );
-        if (b.deposit > 0) {
-          html.push('<div class="muted">訂金 NT$ ' + api.escapeHtml(String(b.deposit)) + (b.deadline ? "｜期限 " + api.escapeHtml(b.deadline) : "") + "</div>");
-        }
-        if (b.last5) {
-          html.push('<div style="margin-top:4px;"><span class="pill pill-amber">末五碼 ' + api.escapeHtml(b.last5) + "</span> " + api.escapeHtml(b.transferDate || "") + "</div>");
-        }
         if (b.customerNote) {
           html.push('<div class="notice-banner" style="margin-top:8px;">客人備註：' + api.escapeHtml(b.customerNote) + "</div>");
         }
+        if (wishList.length) {
+          html.push('<div class="pref-box" style="margin-top:8px;"><div class="muted" style="margin-bottom:6px;">點選一個時段直接確認（其餘將自動釋出）：</div><div style="display:flex;flex-direction:column;gap:6px;">');
+          wishList.forEach(function (w, idx) {
+            html.push(
+              '<button type="button" class="btn btn-green btn-sm" data-wish-confirm="' + id + '" data-bk-st="' + st + '" data-cdate="' + api.escapeHtml(w.date) + '" data-ctime="' + api.escapeHtml(w.time) + '">' +
+              "✅ 確認志願 " + (idx + 1) + "：" + api.escapeHtml(String(w.date || "").replace(/-/g, "/") + " " + (w.time || "")) +
+              "</button>"
+            );
+          });
+          html.push("</div></div>");
+        }
         html.push('<div class="btn-row" style="margin-top:10px;flex-wrap:wrap;">');
-        if (b.status === "待確認收款" || b.status === "待付訂金") {
-          html.push('<button type="button" class="btn btn-green btn-sm" data-bk-act="staff_confirm_payment" data-bk-id="' + id + '" data-bk-st="' + st + '">確認收款</button>');
-          html.push('<button type="button" class="btn btn-outline btn-sm" data-bk-act="staff_extend_booking" data-bk-id="' + id + '" data-bk-st="' + st + '">延長期限</button>');
-        }
-        if (b.status === "待店家確認") {
-          html.push('<button type="button" class="btn btn-green btn-sm" data-bk-act="staff_confirm_booking" data-bk-id="' + id + '" data-bk-st="' + st + '">確認預約</button>');
-        }
-        html.push('<button type="button" class="btn btn-danger btn-sm" data-bk-act="staff_cancel_booking" data-bk-id="' + id + '" data-bk-st="' + st + '">取消預約</button>');
+        html.push('<button type="button" class="btn btn-outline btn-sm" data-bk-act="staff_confirm_custom" data-bk-id="' + id + '" data-bk-st="' + st + '">改約其他時段</button>');
+        html.push('<button type="button" class="btn btn-danger btn-sm" data-bk-act="staff_cancel_booking" data-bk-id="' + id + '" data-bk-st="' + st + '">取消許願單</button>');
         html.push("</div></div>");
       });
     });
@@ -219,26 +219,66 @@
 
     document.getElementById("btnBookingsRefresh").addEventListener("click", function () { loadBookings(); });
     document.getElementById("btnBookingSettings").addEventListener("click", openBookingSettings);
+    mainEl.querySelectorAll("[data-wish-confirm]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const recordId = btn.getAttribute("data-wish-confirm");
+        const expectedStatus = btn.getAttribute("data-bk-st");
+        const confirmedDate = btn.getAttribute("data-cdate");
+        const confirmedTime = btn.getAttribute("data-ctime");
+        btn.disabled = true;
+        const res = await api.apiPost("staff_confirm_booking", {
+          recordId: recordId,
+          expectedStatus: expectedStatus,
+          confirmedDate: confirmedDate,
+          confirmedTime: confirmedTime
+        }, authCtx);
+        if (!res || !res.ok) {
+          btn.disabled = false;
+          api.showToast(api.errorText(res && res.error, res && res.message));
+          return;
+        }
+        api.showToast("✅ 已確認 " + confirmedDate + " " + confirmedTime + "，其餘時段已釋出！");
+        loadBookings();
+      });
+    });
     mainEl.querySelectorAll("[data-bk-act]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
         const act = btn.getAttribute("data-bk-act");
-        const params = { recordId: btn.getAttribute("data-bk-id"), expectedStatus: btn.getAttribute("data-bk-st") };
+        const recordId = btn.getAttribute("data-bk-id");
+        const expectedStatus = btn.getAttribute("data-bk-st");
+        if (act === "staff_confirm_custom") {
+          const customSlot = await promptSheet(
+            "改約其他時段確認",
+            "請輸入與客人敲定的日期與時段（如 2026-12-18 15:00）：",
+            { placeholder: "YYYY-MM-DD HH:mm", confirmText: "確認敲定", confirmClass: "btn-green" }
+          );
+          if (!customSlot) return;
+          const parts = customSlot.trim().split(/\s+/);
+          btn.disabled = true;
+          const res = await api.apiPost("staff_confirm_booking", {
+            recordId: recordId,
+            expectedStatus: expectedStatus,
+            confirmedDate: parts[0] || "",
+            confirmedTime: parts[1] || ""
+          }, authCtx);
+          if (!res || !res.ok) {
+            btn.disabled = false;
+            api.showToast(api.errorText(res && res.error, res && res.message));
+            return;
+          }
+          api.showToast("✅ 已確認改約時段，原許願時段已全數釋出！");
+          loadBookings();
+          return;
+        }
+        const params = { recordId: recordId, expectedStatus: expectedStatus };
         if (act === "staff_cancel_booking") {
           const reason = await promptSheet(
-            "取消預約",
-            "確定要取消這筆預約嗎？時段會馬上釋出。",
+            "取消許願單",
+            "確定要取消這筆許願單嗎？",
             { placeholder: "可以寫一下原因（選填，可留空）", confirmText: "確定取消", confirmClass: "btn-danger" }
           );
           if (reason === null) return;
           params.reason = reason;
-        }
-        if (act === "staff_confirm_payment" && params.expectedStatus === "待付訂金") {
-          const confirmed = await confirmSheet(
-            "確認收到訂金",
-            "客人還沒回報匯款，確定已經收到訂金了嗎？",
-            { confirmText: "確定已收款", confirmClass: "btn-green" }
-          );
-          if (!confirmed) return;
         }
         btn.disabled = true;
         const res = await api.apiPost(act, params, authCtx);
@@ -248,7 +288,7 @@
           if (res && res.error === "stale") loadBookings();
           return;
         }
-        api.showToast(act === "staff_extend_booking" ? "付款期限已延長到 " + (res.deadline || "") : "已更新為「" + res.status + "」");
+        api.showToast("已更新為「" + res.status + "」");
         loadBookings();
       });
     });
@@ -311,14 +351,14 @@
       return out;
     };
     const form = {
-      deposit: String(cur.deposit === undefined ? 300 : cur.deposit),
+      deposit: "0",
       deadlineHours: String(cur.deadlineHours || 24),
-      bankAccount: String(cur.bankAccount || ""),
-      needShopConfirm: Boolean(cur.needShopConfirm),
+      bankAccount: "",
+      needShopConfirm: true,
       notifyStaff: cur.notifyStaff !== false,
       stepMin: String(cur.stepMin || 60),
       capacity: String(cur.capacity || 2),
-      daysAhead: String(cur.daysAhead || 14),
+      daysAhead: String(cur.daysAhead || 30),
       minNoticeHours: String(cur.minNoticeHours === undefined ? 2 : cur.minNoticeHours),
       businessHours: cloneBh(cur.businessHours),
       serviceCatalog: Array.isArray(cur.serviceCatalog) && cur.serviceCatalog.length
@@ -337,35 +377,42 @@
     ];
 
     mainEl.innerHTML =
-      '<button type="button" class="btn btn-secondary btn-sm" id="btnBsBack" style="margin-bottom:10px;">‹ 返回新預約</button>' +
+      '<button type="button" class="btn btn-secondary btn-sm" id="btnBsBack" style="margin-bottom:10px;">‹ 返回許願單</button>' +
       '<div class="card">' +
-      '  <h2 class="card-title">⚙️ 預約與訂金設定</h2>' +
-      '  <p class="field-hint" style="margin:0 0 12px;">改完按最底下「儲存全部設定」就生效，新的線上預約會照新設定計算。</p>' +
+      '  <h2 class="card-title">📅 日期開關與貓／狗限制（快速設定）</h2>' +
+      '  <p class="field-hint" style="margin:0 0 10px;">可隨時關閉特定公休日，或標記「🐶 僅限狗／🐱 僅限貓」（因應美容師排班）。</p>' +
+      '  <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">' +
+      '    <input class="form-input" id="bsRuleDate" type="date" style="flex:1;" value="' + api.escapeHtml(api.todayIsoTaipei(1)) + '">' +
+      '    <select class="form-input" id="bsRuleTime" style="flex:1;">' +
+      '      <option value="">整天適用</option>' +
+      '      <option value="10:00">10:00 卡片</option><option value="11:00">11:00 卡片</option><option value="12:00">12:00 卡片</option>' +
+      '      <option value="13:00">13:00 卡片</option><option value="14:00">14:00 卡片</option><option value="15:00">15:00 卡片</option>' +
+      '      <option value="16:00">16:00 卡片</option><option value="17:00">17:00 卡片</option><option value="18:00">18:00 卡片</option>' +
+      '    </select>' +
+      "  </div>" +
+      '  <div class="chips-grid">' +
+      '    <button type="button" class="chip chip-sm" data-day-rule="">貓狗皆可</button>' +
+      '    <button type="button" class="chip chip-sm" data-day-rule="dog_only">🐶 僅限狗</button>' +
+      '    <button type="button" class="chip chip-sm" data-day-rule="cat_only">🐱 僅限貓</button>' +
+      '    <button type="button" class="chip chip-sm" data-day-rule="closed">🛌 關閉公休</button>' +
+      "  </div>" +
+      "</div>" +
+      '<div class="card">' +
+      '  <h2 class="card-title">⚙️ 參數化系統設定（與試算表同步）</h2>' +
+      '  <p class="field-hint" style="margin:0 0 12px;">以下參數皆對應 Google 試算表「設定」分頁，改完免改程式立即生效。</p>' +
       '  <div class="form-group">' +
-      '    <label class="form-label" for="bsDeposit">訂金金額（元）</label>' +
-      '    <input class="form-input" id="bsDeposit" type="number" inputmode="numeric" min="0" max="100000" step="1" value="' + api.escapeHtml(form.deposit) + '">' +
-      '    <p class="field-hint">填 0 就是不收訂金，客人送出後直接等店家確認。</p>' +
+      '    <label class="form-label" for="bsWishMax">許願單最多可選時段數（1～5）</label>' +
+      '    <input class="form-input" id="bsWishMax" type="number" inputmode="numeric" min="1" max="5" step="1" value="' + api.escapeHtml(String(cur.wishMax || 3)) + '">' +
       "  </div>" +
       '  <div class="form-group">' +
-      '    <label class="form-label" for="bsHours">付款期限（小時）</label>' +
-      '    <input class="form-input" id="bsHours" type="number" inputmode="numeric" min="1" max="336" step="1" value="' + api.escapeHtml(form.deadlineHours) + '">' +
-      '    <p class="field-hint">送出預約後幾小時內要付訂金，超過會自動取消並釋出時段。</p>' +
+      '    <label class="form-label">客戶端隱藏消費金額（AB 版權限）</label>' + yesNo("hideAmountForClient", cur.hideAmountForClient !== false) +
+      '    <p class="field-hint">選「是」：客人 A 版僅看基本預約與來店紀錄，隱藏消費金額與內部備註。</p>' +
       "  </div>" +
       '  <div class="form-group">' +
-      '    <label class="form-label" for="bsBank">匯款帳號</label>' +
-      '    <textarea class="form-textarea" id="bsBank" rows="3" maxlength="200" placeholder="例：822 中國信託 123-456-789012 戶名 王小明">' + api.escapeHtml(form.bankAccount) + "</textarea>" +
-      '    <div class="pref-box" style="margin-top:8px;">' +
-      '      <div class="muted" style="margin-bottom:4px;">客人會看到的匯款帳號（請逐字核對）</div>' +
-      '      <div id="bsBankPreview" style="font-weight:700;font-size:17px;white-space:pre-wrap;word-break:break-all;letter-spacing:0.5px;"></div>' +
-      "    </div>" +
-      "  </div>" +
-      '  <div class="form-group">' +
-      '    <label class="form-label">收到訂金後還要店家按「確認預約」嗎？</label>' + yesNo("needShopConfirm", form.needShopConfirm) +
-      '    <p class="field-hint">選「否」：按「確認收款」後預約就成立。</p>' +
+      '    <label class="form-label">允許客戶在「我的紀錄」自行編修資料</label>' + yesNo("allowClientEdit", cur.allowClientEdit !== false) +
       "  </div>" +
       '  <div class="form-group" style="margin-bottom:0;">' +
-      '    <label class="form-label">有新預約時用 LINE 通知店家嗎？</label>' + yesNo("notifyStaff", form.notifyStaff) +
-      '    <p class="field-hint">新預約、客人回報匯款、逾期自動取消時，推播給店家名單裡啟用的人。</p>' +
+      '    <label class="form-label">有新許願單時用 LINE 通知店家嗎？</label>' + yesNo("notifyStaff", form.notifyStaff) +
       "  </div>" +
       "</div>" +
       '<div class="card">' +
@@ -590,15 +637,18 @@
       });
     });
 
-    const bankEl = document.getElementById("bsBank");
-    const previewEl = document.getElementById("bsBankPreview");
-    const syncPreview = function () {
-      const v = bankEl.value.trim();
-      previewEl.textContent = v || "（還沒填，客人會看到「匯款帳號請用 LINE 向店家索取」）";
-      previewEl.style.color = v ? "inherit" : "var(--muted, #888)";
-    };
-    bankEl.addEventListener("input", syncPreview);
-    syncPreview();
+    mainEl.querySelectorAll("[data-day-rule]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const dt = String(document.getElementById("bsRuleDate").value || "").trim();
+        const tm = String((document.getElementById("bsRuleTime") && document.getElementById("bsRuleTime").value) || "").trim();
+        const rule = btn.getAttribute("data-day-rule") || "";
+        if (!dt) return api.showToast("請選擇日期");
+        const res = await api.apiPost("staff_update_day_rule", { date: dt, time: tm, petRule: rule }, authCtx);
+        if (!res || !res.ok) return api.showToast(api.errorText(res && res.error, res && res.message));
+        const label = rule === "dog_only" ? "僅限狗" : (rule === "cat_only" ? "僅限貓" : (rule === "closed" ? "關閉公休" : "貓狗皆可"));
+        api.showToast("✅ 已設定 " + dt + (tm ? " " + tm + " 卡片" : " 整天") + "為「" + label + "」");
+      });
+    });
 
     mainEl.querySelectorAll("[data-bs-yn]").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -615,17 +665,14 @@
     saveBtn.addEventListener("click", async function () {
       captureBhInputs();
       captureSvcInputs();
-      const deposit = String(document.getElementById("bsDeposit").value || "").trim();
-      const hours = String(document.getElementById("bsHours").value || "").trim();
-      const bank = bankEl.value.trim();
+      const deposit = "0";
+      const hours = "24";
+      const bank = "";
       const stepMin = String(stepInput.value || "").trim();
       const capacity = String(document.getElementById("bsCapacity").value || "").trim();
       const daysAhead = String(document.getElementById("bsDaysAhead").value || "").trim();
       const minNotice = String(document.getElementById("bsMinNotice").value || "").trim();
 
-      if (!/^\d+$/.test(deposit)) return api.showToast("訂金金額請填整數（0＝不收訂金）");
-      if (!/^\d+$/.test(hours) || Number(hours) < 1 || Number(hours) > 336) return api.showToast("付款期限請填 1～336 小時");
-      if (Number(deposit) > 0 && !bank) return api.showToast("有收訂金時，請填寫匯款帳號");
       if (!/^\d+$/.test(stepMin) || Number(stepMin) < 15 || Number(stepMin) > 240) return api.showToast("時段間隔請填 15～240 分鐘");
       if (!/^\d+$/.test(capacity) || Number(capacity) < 1 || Number(capacity) > 20) return api.showToast("同時段名額請填 1～20 隻");
       if (!/^\d+$/.test(daysAhead) || Number(daysAhead) < 1 || Number(daysAhead) > 31) return api.showToast("開放預約天數請填 1～31 天");
@@ -868,10 +915,11 @@
     const html = [];
     html.push(
       '<div class="card">' +
-      '  <div style="display:flex;gap:8px;">' +
+      '  <div style="display:flex;gap:8px;margin-bottom:8px;">' +
       '    <input class="form-input" id="inStaffKeyword" placeholder="搜尋電話後幾碼、飼主或寵物名" value="' + api.escapeHtml(searchKeyword) + '">' +
       '    <button type="button" class="btn btn-primary" id="btnDoSearch">搜尋</button>' +
       "  </div>" +
+      '  <button type="button" class="btn btn-outline btn-sm btn-block" id="btnViewFamilies">👨‍👩‍👧‍👦 查看「家庭 ↔ 毛孩」雙向清單（B 版內部備註）</button>' +
       "</div>"
     );
     if (loading) {
@@ -922,6 +970,40 @@
     mainEl.querySelectorAll("[data-open-pet]").forEach(function (b) {
       b.addEventListener("click", function () { openPetPage(b.getAttribute("data-open-pet"), b.getAttribute("data-from-phone")); });
     });
+    const famBtn = document.getElementById("btnViewFamilies");
+    if (famBtn) {
+      famBtn.addEventListener("click", openFamilyDirectory);
+    }
+  }
+
+  async function openFamilyDirectory() {
+    renderLoading();
+    const res = await api.apiPost("staff_family_list", {}, authCtx);
+    if (!res || !res.ok) {
+      api.showToast(api.errorText(res && res.error, res && res.message));
+      return loadSearch();
+    }
+    const families = res.families || [];
+    const html = [
+      '<button type="button" class="btn btn-secondary btn-sm" id="btnFamBack" style="margin-bottom:10px;">‹ 返回顧客查詢</button>',
+      '<div class="notice-banner" style="margin-bottom:10px;"><strong>B 版管理者專用：</strong>可雙向查詢「家庭成員 ↔ 毛孩」，並檢視內部評分與備註（客人端 A 版看不到）。</div>'
+    ];
+    families.forEach(function (f) {
+      html.push('<div class="card">');
+      html.push('<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;"><strong>👨‍👩‍👧‍👦 ' + api.escapeHtml(f.primaryOwner) + ' 家庭</strong><span class="pill">' + api.escapeHtml(f.familyId) + '</span></div>');
+      html.push('<div class="muted" style="margin-bottom:6px;">📞 ' + api.escapeHtml(f.phone) + '｜已綁定帳號：' + api.escapeHtml((f.members || []).join("、")) + '</div>');
+      (f.pets || []).forEach(function (p) {
+        html.push(
+          '<div class="pref-box" style="margin-top:6px;">' +
+          '  <div style="display:flex;justify-content:space-between;"><strong>🐾 ' + api.escapeHtml(p.name) + '（' + api.escapeHtml(p.species) + '・' + api.escapeHtml(p.breed) + '）</strong><span class="pill pill-amber">內部評分 ' + api.escapeHtml(p.score || "—") + '</span></div>' +
+          (p.internalNote ? '<div class="muted" style="font-size:13px;margin-top:4px;">內部備註：' + api.escapeHtml(p.internalNote) + '</div>' : '') +
+          '</div>'
+        );
+      });
+      html.push('</div>');
+    });
+    mainEl.innerHTML = html.join("");
+    document.getElementById("btnFamBack").addEventListener("click", loadSearch);
   }
 
   async function runSearch() {

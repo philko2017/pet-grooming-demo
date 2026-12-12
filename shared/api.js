@@ -139,6 +139,26 @@
             designatedHospital: "",
             groomingNote: "怕大聲吹風機，請開小風＋低溫",
             status: "使用中"
+          },
+          {
+            petId: "P-0002",
+            name: "大白",
+            species: "犬",
+            breed: "柴犬",
+            size: "中型",
+            weight: 11.5,
+            age: "2歲",
+            gender: "男生",
+            neutered: "否",
+            microchip: "",
+            personality: "活潑, 吹臉容易激動",
+            groomingExperience: "偶爾洗澡",
+            healthNote: "無",
+            visualCheck: "正常",
+            emergencyMethod: "就近醫院",
+            designatedHospital: "",
+            groomingNote: "換毛期廢毛多",
+            status: "使用中"
           }
         ],
         records: [
@@ -191,22 +211,30 @@
   }
 
   function handleMockGetSlots() {
+    const st = getMockState();
+    st.mockDayRules = st.mockDayRules || {};
+    st.mockSlotRules = st.mockSlotRules || {};
     const days = [];
     const weekdayNames = ["日", "一", "二", "三", "四", "五", "六"];
-    for (let d = 0; d < 14; d++) {
+    for (let d = 0; d < 30; d++) {
       const iso = todayIsoTaipei(d);
       const ms = Date.parse(iso + "T00:00:00+08:00") + 8 * 3600000;
       const wd = new Date(ms).getUTCDay();
       const info = formatMmDdWeekday(iso);
-      if (wd === 1) {
-        days.push({ date: iso, label: info.label, weekday: wd, weekdayLabel: weekdayNames[wd], closed: true, closedReason: "公休", hasAvailable: false, slots: [] });
+      const customRule = st.mockDayRules[iso];
+      const petRule = customRule !== undefined ? customRule : (wd === 3 ? "dog_only" : (d === 5 ? "cat_only" : ""));
+      if (wd === 1 || petRule === "closed") {
+        days.push({ date: iso, label: info.label, weekday: wd, weekdayLabel: weekdayNames[wd], closed: true, closedReason: "公休", petRule: "", hasAvailable: false, slots: [] });
         continue;
       }
-      const rawTimes = ["10:00", "11:00", "13:30", "14:30", "15:30", "16:30", "17:30"];
+      const rawTimes = ["10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"];
       const slots = rawTimes.map(function (t, idx) {
-        if (d === 0 && idx < 4) return { time: t, status: "unavailable" };
-        if (d === 1 && (t === "14:30" || t === "15:30")) return { time: t, status: "full" };
-        return { time: t, status: "available" };
+        const sKey = iso + "_" + t;
+        const sRule = st.mockSlotRules[sKey];
+        if (sRule === "closed") return { time: t, status: "unavailable" };
+        if (d === 0 && idx < 3) return { time: t, status: "unavailable" };
+        if (d === 1 && (t === "14:00" || t === "15:00")) return { time: t, status: "full" };
+        return { time: t, status: "available", petRule: sRule !== undefined ? sRule : undefined };
       });
       days.push({
         date: iso,
@@ -215,6 +243,7 @@
         weekdayLabel: weekdayNames[wd],
         closed: false,
         closedReason: "",
+        petRule: petRule,
         hasAvailable: slots.some(function (s) { return s.status === "available"; }),
         slots: slots
       });
@@ -223,8 +252,8 @@
       ok: true,
       shopName: cfg.SHOP_NAME || "溫莎城堡寵物沙龍",
       lineOaId: cfg.LINE_OA_ID || "@976fowuq",
-      notice: "大型犬美容約需 3 小時，建議挑選連續空格；點選「可約」時段就能直接線上預約喔！",
-      updatedAt: "23:55",
+      notice: "可複選最多 3 個希望時段送出「許願單」，店長會在 LINE 與您確認最終時段喔！（開放未來 30 天）",
+      updatedAt: "15:25",
       calendarConfigured: true,
       stepMin: 60,
       capacity: 2,
@@ -265,11 +294,23 @@
             };
           }),
           bookings: (st.mockBookings && st.mockBookings.length) ? st.mockBookings : [{
-            recordId: "G-0098", date: todayIsoTaipei(3), time: "10:00", petId: "P-0001", petName: "奶茶",
-            service: "基礎洗澡", status: "待付訂金", deposit: 300, deadline: todayIsoTaipei(1) + " 20:00",
-            overdue: false, last5: "", transferDate: "", canReport: true
+            recordId: "G-0098",
+            date: todayIsoTaipei(3),
+            time: "10:00",
+            wishSlots: [
+              { date: todayIsoTaipei(3), time: "10:00" },
+              { date: todayIsoTaipei(3), time: "14:00" },
+              { date: todayIsoTaipei(4), time: "11:00" }
+            ],
+            petId: "P-0001",
+            petNames: ["奶茶", "大白"],
+            petName: "奶茶、大白",
+            service: "基礎洗澡",
+            status: "許願待確認",
+            confirmedSlot: null
           }],
-          payment: { deposit: 300, bankAccount: "822 中國信託 123-456-789012（戶名：測試）", deadlineHours: 24 }
+          owner: st.profile.owner,
+          petsDetail: st.profile.pets
         });
       }
       return Promise.resolve({
@@ -413,47 +454,122 @@
       st.profile.pending = [];
       return Promise.resolve({ ok: true, pendingId: params.pendingId, status: "已處理" });
     }
-    // 線上預約（預覽模式）
+    // 線上預約許願單（預覽模式）
     if (action === "book_slot") {
       st.mockBookings = st.mockBookings || [];
+      const wishSlots = Array.isArray(params.wishSlots) && params.wishSlots.length
+        ? params.wishSlots
+        : [{ date: params.date || todayIsoTaipei(2), time: params.time || "14:00" }];
+      const petIds = Array.isArray(params.petIds) && params.petIds.length
+        ? params.petIds
+        : (params.petId ? [params.petId] : ["P-0001"]);
+      const petNames = petIds.map(function (pid) {
+        const found = st.profile.pets.find(function (p) { return p.petId === pid; });
+        return found ? found.name : "毛孩";
+      });
       const bk = {
         recordId: params.recordId || "G-00" + (90 + st.mockBookings.length),
-        date: params.date || todayIsoTaipei(2),
-        time: params.time || "14:30",
-        petId: params.petId || "P-0001",
-        petName: (st.profile.pets.find(function (p) { return p.petId === params.petId; }) || st.profile.pets[0] || {}).name || "毛孩",
+        date: wishSlots[0].date,
+        time: wishSlots[0].time,
+        wishSlots: wishSlots,
+        petIds: petIds,
+        petNames: petNames,
+        petName: petNames.join("、"),
         service: params.service || "基礎洗澡",
-        status: "待付訂金",
-        deposit: 300,
-        deadline: todayIsoTaipei(1) + " 20:00",
-        overdue: false,
-        last5: "",
-        transferDate: "",
-        canReport: true
+        note: params.note || "",
+        status: "許願待確認",
+        confirmedSlot: null
       };
       st.mockBookings.push(bk);
-      return Promise.resolve({ ok: true, booking: bk, payment: { deposit: 300, bankAccount: "822 中國信託 123-456-789012（戶名：測試）", deadlineHours: 24 }, alreadyBooked: false });
+      const wishText = "🐾 預約許願單（" + bk.recordId + "）\n毛孩：" + bk.petName + "\n服務：" + bk.service +
+        "\n希望時段：\n" + wishSlots.map(function (w, idx) { return (idx + 1) + ". " + w.date + " " + w.time; }).join("\n") +
+        (bk.note ? "\n備註：" + bk.note : "");
+      return Promise.resolve({ ok: true, booking: bk, wishText: wishText, alreadyBooked: false });
     }
-    if (action === "report_payment") {
-      (st.mockBookings || []).forEach(function (b) {
-        if (b.recordId === params.recordId) { b.status = "待確認收款"; b.last5 = params.last5; b.transferDate = params.transferDate; }
+    if (action === "update_my_profile") {
+      if (params.owner) Object.assign(st.profile.owner, params.owner);
+      if (params.pet && params.pet.petId) {
+        const target = st.profile.pets.find(function (p) { return p.petId === params.pet.petId; });
+        if (target) Object.assign(target, params.pet);
+      }
+      return Promise.resolve({ ok: true, owner: st.profile.owner, pets: st.profile.pets });
+    }
+    if (action === "request_family_bind") {
+      st.profile.pending.push({
+        pendingId: "Q-" + String(st.profile.pending.length + 1).padStart(4, "0"),
+        recordId: "",
+        reason: "家庭成員綁定申請",
+        formPhone: params.phone || "",
+        formOwnerName: params.memberName || "家庭成員",
+        formPetName: params.petName || "",
+        formBreed: params.species || "",
+        sourceLineId: "U_FAMILY_" + Date.now(),
+        status: "待處理"
       });
-      return Promise.resolve({ ok: true, recordId: params.recordId, status: "待確認收款" });
+      return Promise.resolve({ ok: true, message: "已送出家庭綁定申請，店家確認後即可共用毛孩資料！" });
+    }
+    if (action === "staff_update_day_rule") {
+      if (params.time) {
+        st.mockSlotRules = st.mockSlotRules || {};
+        st.mockSlotRules[params.date + "_" + params.time] = params.petRule || "";
+      } else {
+        st.mockDayRules = st.mockDayRules || {};
+        st.mockDayRules[params.date] = params.petRule || "";
+      }
+      return Promise.resolve({ ok: true, date: params.date, time: params.time || "", petRule: params.petRule || "" });
+    }
+    if (action === "staff_family_list") {
+      return Promise.resolve({
+        ok: true,
+        families: [
+          {
+            familyId: "F-0001",
+            primaryOwner: st.profile.owner.name,
+            phone: st.profile.owner.phone,
+            members: ["陳小美（主帳號）", "陳爸爸（已綁定）"],
+            pets: st.profile.pets.map(function (p) {
+              return { petId: p.petId, name: p.name, species: p.species, breed: p.breed, score: p.score || "5★", internalNote: p.groomingNote || "" };
+            })
+          }
+        ]
+      });
+    }
+    if (action === "staff_save_visit_note") {
+      return Promise.resolve({ ok: true, recordId: params.recordId });
     }
     if (action === "staff_booking_list") {
       const list = (st.mockBookings || []).filter(function (b) { return b.status !== "已確認" && b.status !== "已取消"; });
       return Promise.resolve({
         ok: true,
-        needShopConfirm: false,
+        needShopConfirm: true,
         counts: {},
-        bookings: list.length ? list.map(function (b) { return Object.assign({ ownerName: "陳小美", phone: "0912345678", customerNote: "" }, b); }) : [{
-          recordId: "G-0099", date: todayIsoTaipei(2), time: "14:30", petName: "奶茶", service: "基礎洗澡",
-          status: "待確認收款", deposit: 300, deadline: todayIsoTaipei(1) + " 20:00", overdue: false,
-          last5: "12345", transferDate: todayIsoTaipei(0), canReport: true, ownerName: "陳小美", phone: "0912345678", customerNote: "怕吹風機"
+        bookings: list.length ? list.map(function (b) { return Object.assign({ ownerName: "陳小美", phone: "0912345678", customerNote: b.note || "" }, b); }) : [{
+          recordId: "G-0099",
+          date: todayIsoTaipei(2),
+          time: "14:00",
+          wishSlots: [
+            { date: todayIsoTaipei(2), time: "14:00" },
+            { date: todayIsoTaipei(2), time: "16:00" },
+            { date: todayIsoTaipei(3), time: "11:00" }
+          ],
+          petName: "奶茶、大白",
+          service: "基礎洗澡",
+          status: "許願待確認",
+          ownerName: "陳小美",
+          phone: "0912345678",
+          customerNote: "奶茶怕吹風機"
         }]
       });
     }
     if (action === "staff_confirm_payment" || action === "staff_confirm_booking") {
+      (st.mockBookings || []).forEach(function (b) {
+        if (b.recordId === params.recordId) {
+          b.status = "已確認";
+          if (params.confirmedDate) b.date = params.confirmedDate;
+          if (params.confirmedTime) b.time = params.confirmedTime;
+          b.confirmedSlot = { date: b.date, time: b.time };
+        }
+      });
       return Promise.resolve({ ok: true, recordId: params.recordId, status: "已確認" });
     }
     if (action === "staff_cancel_booking") {
