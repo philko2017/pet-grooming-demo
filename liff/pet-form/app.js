@@ -286,16 +286,6 @@
     }
 
     if (state.step === 1) {
-      if (!state.isNew) {
-        html.push(
-          '<div class="notice-banner">嗨，歡迎回來！我們已幫您帶入上次留的資料，沒有變動直接點「下一步」就可以囉～</div>'
-        );
-      } else {
-        html.push(
-          '<div class="notice-banner">歡迎來到溫莎城堡寵物沙龍！請幫我們確認家長聯絡方式，讓美容師更了解您與毛孩喔🐾</div>'
-        );
-      }
-
       html.push('<div class="card">');
       html.push('<h2 class="card-title">👤 Step 1｜家長（飼主）資料</h2>');
       html.push(
@@ -305,8 +295,7 @@
         "</div>" +
         '<div class="form-group">' +
         '  <label class="form-label" for="inOwnerPhone">聯絡電話<span class="req-star">*</span></label>' +
-        '  <input class="form-input" id="inOwnerPhone" type="tel" inputmode="tel" placeholder="0912345678" value="' + api.escapeHtml(state.owner.phone) + '">' +
-        '  <div class="field-hint">僅供急診聯繫與紀錄對應，不會公開顯示。</div>' +
+        '  <input class="form-input" id="inOwnerPhone" type="tel" inputmode="tel" placeholder="0912345678（僅供聯繫與紀錄對應）" value="' + api.escapeHtml(state.owner.phone) + '">' +
         "</div>" +
         '<div class="form-group">' +
         '  <label class="form-label" for="inRealName">家長／飼主真實姓名</label>' +
@@ -434,9 +423,8 @@
         '  <input class="form-input" id="inAge" placeholder="例如：3歲、2023/05" value="' + api.escapeHtml(state.pet.age) + '">' +
         "</div>" +
         '<div class="form-group" style="margin-bottom:0;">' +
-        '  <label class="form-label" for="inMicrochip">晶片號碼</label>' +
-        '  <input class="form-input" id="inMicrochip" placeholder="15 碼晶片號碼" value="' + api.escapeHtml(state.pet.microchip) + '">' +
-        '  <div class="field-hint">已有晶片號碼者免填飼主身分證字號；資料僅保存於店家私有檔案。</div>' +
+        '  <label class="form-label" for="inMicrochip">晶片號碼（選填）</label>' +
+        '  <input class="form-input" id="inMicrochip" placeholder="15 碼晶片號碼（免填身分證字號）" value="' + api.escapeHtml(state.pet.microchip) + '">' +
         "</div>"
       );
       html.push("</div>");
@@ -490,8 +478,7 @@
       html.push("</div>");
 
       html.push('<div class="card">');
-      html.push('<h2 class="card-title">🩺 Step 4-2｜個性與健康狀況告知</h2>');
-      html.push('<div class="notice-banner">毛孩有沒有怕生、咬人、皮膚敏感、心臟或關節方面需要注意的地方呢？提前告訴我們，美容過程會更安心。</div>');
+      html.push('<h2 class="card-title">🩺 Step 4-2｜個性與健康狀況</h2>');
       html.push(
         '<div class="form-group">' +
         '  <label class="form-label">個性描述（可複選）</label>' +
@@ -549,7 +536,6 @@
       const svc = getComposedService();
       const pers = getComposedPersonality();
       const hlth = getComposedHealth();
-      html.push('<div class="notice-banner">最後再幫我們核對一次資料，確認沒問題就按下「確認送出顧客單」吧！</div>');
       html.push('<div class="card">');
       html.push('<h2 class="card-title">✅ Step 5｜填寫內容確認</h2>');
       html.push(summaryRow("飼主稱呼", state.owner.name));

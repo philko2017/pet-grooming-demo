@@ -172,15 +172,13 @@
     const activeDay = days.find(function (d) { return d.date === selectedDate; }) || days[0];
     const html = [];
 
-    html.push(
-      '<div class="notice-banner">' +
-      '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;">' +
-      '    <strong style="color:var(--primary-dark);">許願單預約說明</strong>' +
-      '    <span class="muted">最後更新：' + api.escapeHtml(slotsPayload.updatedAt || "--:--") + "</span>" +
-      "  </div>" +
-      '  <div>' + api.escapeHtml(slotsPayload.notice || "") + "</div>" +
-      "</div>"
-    );
+    if (slotsPayload.notice) {
+      html.push(
+        '<div class="notice-banner" style="padding:8px 12px;font-size:13px;">' +
+        api.escapeHtml(slotsPayload.notice) +
+        "</div>"
+      );
+    }
 
     if (selectedWishes.length > 0) {
       html.push('<div class="card" style="border-color:var(--primary);background:#FFFDF9;">');
@@ -237,7 +235,7 @@
       '<h2 class="card-title">' +
       "  <span>📅 " + api.escapeHtml(activeDay.label) + "（週" + api.escapeHtml(activeDay.weekdayLabel) + "）</span>" +
       '  <span style="display:flex;gap:6px;align-items:center;">' + petRuleBadge(activeDay.petRule) +
-      '  <span class="pill">' + (activeDay.closed ? "休假日" : ("每格 " + (slotsPayload.stepMin || 60) + " 分")) + "</span></span>" +
+      (activeDay.closed ? '  <span class="pill">休假日</span>' : "") + "</span>" +
       "</h2>"
     );
 
@@ -282,7 +280,6 @@
         }
       });
       html.push("</div>");
-      html.push('<p class="field-hint" style="margin-top:10px;">最多可跨日複選 3 個希望時段，再按下方「送出許願單」；若有 21:00 等特殊時段需求可點左下角「特殊需求」。</p>');
     }
 
     html.push("</div>");
@@ -454,7 +451,6 @@
       });
     } else {
       html.push(
-        '<div class="notice-banner" style="margin-bottom:10px;">目前尚未綁定毛孩檔案，您可以直接輸入毛孩名稱送出許願單（預約與顧客單獨立運作，不強制重填），或點下方連結綁定／新增！</div>' +
         '<div class="form-group"><label class="form-label" for="inTempPetName">毛孩名字與品種（選填）</label>' +
         '<input class="form-input" id="inTempPetName" placeholder="例如：大白（柴犬）" value="' + api.escapeHtml(form.tempPetName || "") + '"></div>'
       );

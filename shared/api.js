@@ -413,6 +413,12 @@
       });
     }
     if (action === "staff_pet") {
+      st.mockMedical = st.mockMedical || [{
+        medicalId: "M-0001", petId: "P-0001", petName: "奶茶",
+        eventDate: todayIsoTaipei(-14), tag: "情緒/咬人",
+        content: "吹風機對臉會緊張，請用低風速", recorder: "史丹利",
+        recordedAt: todayIsoTaipei(-14) + " 15:20", source: "現場紀錄"
+      }];
       return Promise.resolve({
         ok: true,
         customer: {
@@ -429,8 +435,36 @@
           totalSpent: 1500,
           nextSuggestedDate: todayIsoTaipei(28)
         },
-        records: st.profile.records
+        records: st.profile.records,
+        medicalRecords: st.mockMedical.slice(),
+        medicalTags: ["皮膚/耳道", "情緒/咬人", "過敏/禁藥", "特殊照護", "其他"],
+        groomers: ["沙沙", "史丹利"]
       });
+    }
+    if (action === "staff_medical_list") {
+      st.mockMedical = st.mockMedical || [];
+      return Promise.resolve({
+        ok: true,
+        items: st.mockMedical.slice(),
+        medicalTags: ["皮膚/耳道", "情緒/咬人", "過敏/禁藥", "特殊照護", "其他"],
+        groomers: ["沙沙", "史丹利"]
+      });
+    }
+    if (action === "staff_medical_add") {
+      st.mockMedical = st.mockMedical || [];
+      const rec = {
+        medicalId: "M-" + String(st.mockMedical.length + 1).padStart(4, "0"),
+        petId: params.petId || "P-0001",
+        petName: "奶茶",
+        eventDate: params.eventDate || todayIsoTaipei(0),
+        tag: params.tag || "其他",
+        content: params.content || "",
+        recorder: params.recorder || "沙沙",
+        recordedAt: todayIsoTaipei(0) + " 14:00",
+        source: params.source || "現場紀錄"
+      };
+      st.mockMedical.unshift(rec);
+      return Promise.resolve({ ok: true, medicalRecord: rec });
     }
     if (action === "staff_add_customer_note") {
       const fMap = { "注意事項": "alert", "偏好": "preference", "管理者備註": "staffNote" };
@@ -538,12 +572,8 @@
       return Promise.resolve({ ok: true, recordId: params.recordId });
     }
     if (action === "staff_booking_list") {
-      const list = (st.mockBookings || []).filter(function (b) { return b.status !== "已確認" && b.status !== "已取消"; });
-      return Promise.resolve({
-        ok: true,
-        needShopConfirm: true,
-        counts: {},
-        bookings: list.length ? list.map(function (b) { return Object.assign({ ownerName: "陳小美", phone: "0912345678", customerNote: b.note || "" }, b); }) : [{
+      st.mockBookings = st.mockBookings || [
+        {
           recordId: "G-0099",
           date: todayIsoTaipei(2),
           time: "14:00",
@@ -557,8 +587,96 @@
           status: "許願待確認",
           ownerName: "陳小美",
           phone: "0912345678",
-          customerNote: "奶茶怕吹風機"
-        }]
+          customerNote: "奶茶怕吹風機",
+          calendarSynced: false
+        },
+        {
+          recordId: "G-0098",
+          date: todayIsoTaipei(0),
+          time: "11:00",
+          petName: "奶茶",
+          service: "基礎洗澡",
+          status: "已確認",
+          ownerName: "陳小美",
+          phone: "0912345678",
+          groomer: "沙沙",
+          calendarSynced: true,
+          paymentStatus: "未收款"
+        }
+      ];
+      const wanted = Array.isArray(params.statuses) && params.statuses.length ? params.statuses : ["許願待確認", "待店家確認"];
+      const list = st.mockBookings.filter(function (b) { return wanted.indexOf(b.status) !== -1; });
+      return Promise.resolve({
+        ok: true,
+        needShopConfirm: true,
+        counts: {},
+        bookings: list,
+        serviceCatalog: [
+          { name: "基礎洗澡", price: "600" },
+          { name: "日常洗護", price: "900" },
+          { name: "全身造型大美容", price: "1400" }
+        ],
+        addonCatalog: [
+          { name: "剃腳底毛", price: "100" },
+          { name: "拆結", price: "200" },
+          { name: "藥浴", price: "250" }
+        ],
+        groomers: ["沙沙", "史丹利"],
+        paymentMethods: ["現金", "轉帳", "LINE 轉帳"]
+      });
+    }
+    if (action === "staff_sync_calendar") {
+      (st.mockBookings || []).forEach(function (b) {
+        if (b.recordId === params.recordId) b.calendarSynced = true;
+      });
+      return Promise.resolve({ ok: true, recordId: params.recordId, synced: true, action: "updated" });
+    }
+    if (action === "staff_quick_booking") {
+      st.mockBookings = st.mockBookings || [];
+      const newBk = {
+        recordId: "G-" + String(100 + st.mockBookings.length),
+        date: params.date || todayIsoTaipei(0),
+        time: params.time || "14:00",
+        petName: "奶茶",
+        service: params.service || "基礎洗澡",
+        status: "已確認",
+        ownerName: "陳小美",
+        phone: params.phone || "0912345678",
+        groomer: params.groomer || "沙沙",
+        calendarSynced: params.syncCalendar !== false,
+        paymentStatus: "未收款"
+      };
+      st.mockBookings.unshift(newBk);
+      return Promise.resolve({ ok: true, booking: newBk });
+    }
+    if (action === "staff_checkout_booking") {
+      (st.mockBookings || []).forEach(function (b) {
+        if (b.recordId === params.recordId) {
+          b.amount = Number(params.amount || 0);
+          b.paymentStatus = params.paymentStatus || "已收款";
+          b.paymentMethod = params.paymentMethod || "現金";
+          b.groomer = params.groomer || "沙沙";
+          b.addons = Array.isArray(params.addons) ? params.addons.join("、") : "";
+        }
+      });
+      return Promise.resolve({
+        ok: true,
+        recordId: params.recordId,
+        amount: Number(params.amount || 0),
+        copyText: "🐾 奶茶 美容結帳明細（" + todayIsoTaipei(0) + "）\n・主項目：" + (params.service || "基礎洗澡") + "\n・實收金額：NT$ " + Number(params.amount || 0)
+      });
+    }
+    if (action === "staff_revenue_stats") {
+      return Promise.resolve({
+        ok: true,
+        month: params.month || todayIsoTaipei(0).slice(0, 7),
+        summary: { totalRevenue: 28600, totalCount: 24, avgTicket: 1192 },
+        bySpecies: { "犬": { amount: 21400, count: 18 }, "貓": { amount: 7200, count: 6 }, "其他": { amount: 0, count: 0 } },
+        byPayment: { "現金": { amount: 15200, count: 13 }, "LINE 轉帳": { amount: 9400, count: 8 }, "轉帳": { amount: 4000, count: 3 } },
+        byGroomer: { "沙沙": { amount: 16800, count: 14 }, "史丹利": { amount: 11800, count: 10 } },
+        byVisitType: { "單次": { amount: 19600, count: 16 }, "包月": { amount: 9000, count: 8 } },
+        daily: [{ date: todayIsoTaipei(0), amount: 2400, count: 2 }, { date: todayIsoTaipei(-1), amount: 3800, count: 3 }],
+        topPets: [{ petId: "P-0001", petName: "奶茶", species: "犬", phone: "0912345678", visitCount: 6, totalSpent: 7200, lastVisitDate: todayIsoTaipei(0) }]
       });
     }
     if (action === "staff_confirm_payment" || action === "staff_confirm_booking") {

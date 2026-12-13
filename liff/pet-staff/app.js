@@ -129,7 +129,7 @@
     subView = null;
     setNavActive("bookings");
     renderLoading();
-    const res = await api.apiPost("staff_booking_list", {}, authCtx);
+    const res = await api.apiPost("staff_booking_list", { statuses: ["許願待確認", "待店家確認", "已確認"] }, authCtx);
     if (!res || !res.ok) {
       if (res && res.error === "not_admin") return renderNotAdmin(res.message);
       mainEl.innerHTML = '<div class="card"><p class="muted">' + api.escapeHtml(api.errorText(res && res.error, res && res.message)) + "</p></div>";
@@ -142,21 +142,24 @@
   function renderBookings(data, opts) {
     const list = data.bookings || [];
     const groups = [
-      { status: "許願待確認", title: "🌟 待確認許願單", hint: "客人最多提供 3 個希望時段，確認其中 1 個後該時段會鎖定，其餘自動釋出" },
-      { status: "待店家確認", title: "✅ 待店家確認", hint: "" }
+      { status: "許願待確認", title: "🌟 待確認許願單", hint: "" },
+      { status: "待店家確認", title: "✅ 待店家確認", hint: "" },
+      { status: "已確認", title: "📋 已確認工作卡", hint: "" }
     ];
     const html = [];
     html.push(
-      '<div style="display:flex;justify-content:space-between;align-items:center;margin:2px 2px 10px;">' +
-      '  <strong style="font-size:17px;">新預約／許願單</strong>' +
-      '  <span style="display:flex;gap:6px;">' +
-      '    <button type="button" class="btn btn-secondary btn-sm" id="btnBookingSettings">⚙️ 預約設定</button>' +
-      '    <button type="button" class="btn btn-outline btn-sm" id="btnBookingsRefresh">重新整理</button>' +
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin:2px 2px 10px;flex-wrap:wrap;gap:6px;">' +
+      '  <strong style="font-size:17px;">工作卡／許願單</strong>' +
+      '  <span style="display:flex;gap:6px;flex-wrap:wrap;">' +
+      '    <button type="button" class="btn btn-primary btn-sm" id="btnQuickBooking">＋ 快速補單</button>' +
+      '    <button type="button" class="btn btn-secondary btn-sm" id="btnRevenueStats">💰 營收統計</button>' +
+      '    <button type="button" class="btn btn-secondary btn-sm" id="btnBookingSettings">⚙️ 設定</button>' +
+      '    <button type="button" class="btn btn-outline btn-sm" id="btnBookingsRefresh">重整</button>' +
       "  </span>" +
       "</div>"
     );
     if (!list.length) {
-      html.push('<div class="card" style="text-align:center;"><div class="state-emoji">🎉</div><p class="muted" style="margin:0;">目前沒有待處理的許願單</p></div>');
+      html.push('<div class="card" style="text-align:center;"><div class="state-emoji">🎉</div><p class="muted" style="margin:0;">目前沒有許願單或工作卡，可點上方「＋ 快速補單」建立</p></div>');
     }
     groups.forEach(function (g) {
       const items = list.filter(function (b) { return b.status === g.status; });
@@ -167,25 +170,42 @@
         const id = api.escapeHtml(b.recordId);
         const safeDomId = String(b.recordId || "").replace(/[^A-Za-z0-9_-]/g, "");
         const st = api.escapeHtml(b.status);
-        const wishList = Array.isArray(b.wishSlots) && b.wishSlots.length
+        const isConfirmed = b.status === "已確認";
+        const wishList = !isConfirmed && Array.isArray(b.wishSlots) && b.wishSlots.length
           ? b.wishSlots
           : (b.date ? [{ date: b.date, time: b.time }] : []);
         html.push('<div class="card" id="bk-' + api.escapeHtml(safeDomId) + '">');
         html.push(
-          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">' +
           '  <strong style="font-size:16px;">🐾 ' + api.escapeHtml(b.petName || "") + "・" + api.escapeHtml(b.service || "") + "</strong>" +
-          '  <span class="pill">' + id + "</span>" +
+          '  <span style="display:flex;gap:4px;align-items:center;">' +
+          (isConfirmed ? ('<span class="pill" style="background:' + (b.calendarSynced ? "#e8f5e9;color:#2e7d32" : "#fff3e0;color:#e65100") + ';">' + (b.calendarSynced ? "✅ 已同步日曆" : "⚠️ 未同步日曆") + "</span>") : "") +
+          '    <span class="pill">' + id + "</span>" +
+          "  </span>" +
           "</div>"
         );
         html.push(
-          '<div class="muted" style="margin:4px 0;">' + api.escapeHtml(b.ownerName || "") + "　" +
-          (b.phone ? '<a href="tel:' + api.escapeHtml(b.phone) + '">' + api.escapeHtml(b.phone) + "</a>" : "") + "</div>"
+          '<div class="muted" style="margin:4px 0;">' +
+          (isConfirmed && b.date ? ('<strong>📅 ' + api.escapeHtml(String(b.date).replace(/-/g, "/") + " " + (b.time || "")) + "</strong>　") : "") +
+          api.escapeHtml(b.ownerName || "") + "　" +
+          (b.phone ? '<a href="tel:' + api.escapeHtml(b.phone) + '">' + api.escapeHtml(b.phone) + "</a>" : "") +
+          (b.groomer ? ("　✂️ " + api.escapeHtml(b.groomer)) : "") +
+          "</div>"
         );
+        if (b.paymentStatus === "已收款" && b.amount !== null && b.amount !== undefined) {
+          html.push(
+            '<div style="margin-top:6px;padding:6px 10px;border-radius:8px;background:#f0fdf4;color:#166534;font-size:13px;">' +
+            '💰 已結帳：<strong>NT$ ' + Number(b.amount).toLocaleString("en-US") + "</strong>（" + api.escapeHtml(b.paymentMethod || "現金") +
+            (b.visitType ? "・" + api.escapeHtml(b.visitType) : "") + "）" +
+            (b.addons ? "<br>加購：" + api.escapeHtml(b.addons) : "") +
+            "</div>"
+          );
+        }
         if (b.customerNote) {
           html.push('<div class="notice-banner" style="margin-top:8px;">客人備註：' + api.escapeHtml(b.customerNote) + "</div>");
         }
-        if (wishList.length) {
-          html.push('<div class="pref-box" style="margin-top:8px;"><div class="muted" style="margin-bottom:6px;">點選一個時段直接確認（其餘將自動釋出）：</div><div style="display:flex;flex-direction:column;gap:6px;">');
+        if (!isConfirmed && wishList.length) {
+          html.push('<div class="pref-box" style="margin-top:8px;"><div style="display:flex;flex-direction:column;gap:6px;">');
           wishList.forEach(function (w, idx) {
             html.push(
               '<button type="button" class="btn btn-green btn-sm" data-wish-confirm="' + id + '" data-bk-st="' + st + '" data-cdate="' + api.escapeHtml(w.date) + '" data-ctime="' + api.escapeHtml(w.time) + '">' +
@@ -196,8 +216,14 @@
           html.push("</div></div>");
         }
         html.push('<div class="btn-row" style="margin-top:10px;flex-wrap:wrap;">');
-        html.push('<button type="button" class="btn btn-outline btn-sm" data-bk-act="staff_confirm_custom" data-bk-id="' + id + '" data-bk-st="' + st + '">改約其他時段</button>');
-        html.push('<button type="button" class="btn btn-danger btn-sm" data-bk-act="staff_cancel_booking" data-bk-id="' + id + '" data-bk-st="' + st + '">取消許願單</button>');
+        if (isConfirmed) {
+          html.push('<button type="button" class="btn btn-secondary btn-sm" data-bk-sync="' + id + '">' + (b.calendarSynced ? "🔄 更新日曆" : "📅 同步至 Google 行事曆") + "</button>");
+          html.push('<button type="button" class="btn btn-primary btn-sm" data-bk-checkout="' + id + '">' + (b.paymentStatus === "已收款" ? "✏️ 修改結帳" : "💳 結帳／記帳") + "</button>");
+          html.push('<button type="button" class="btn btn-danger btn-sm" data-bk-act="staff_cancel_booking" data-bk-id="' + id + '" data-bk-st="' + st + '">取消預約</button>');
+        } else {
+          html.push('<button type="button" class="btn btn-outline btn-sm" data-bk-act="staff_confirm_custom" data-bk-id="' + id + '" data-bk-st="' + st + '">改約其他時段</button>');
+          html.push('<button type="button" class="btn btn-danger btn-sm" data-bk-act="staff_cancel_booking" data-bk-id="' + id + '" data-bk-st="' + st + '">取消許願單</button>');
+        }
         html.push("</div></div>");
       });
     });
@@ -219,6 +245,32 @@
 
     document.getElementById("btnBookingsRefresh").addEventListener("click", function () { loadBookings(); });
     document.getElementById("btnBookingSettings").addEventListener("click", openBookingSettings);
+    document.getElementById("btnQuickBooking").addEventListener("click", function () { openQuickBookingModal(data); });
+    document.getElementById("btnRevenueStats").addEventListener("click", function () { loadRevenueStats(); });
+
+    mainEl.querySelectorAll("[data-bk-sync]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const recordId = btn.getAttribute("data-bk-sync");
+        btn.disabled = true;
+        btn.textContent = "同步中…";
+        const res = await api.apiPost("staff_sync_calendar", { recordId: recordId }, authCtx);
+        if (!res || !res.ok) {
+          btn.disabled = false;
+          api.showToast(api.errorText(res && res.error, res && res.message));
+          return;
+        }
+        api.showToast("✅ 已同步至 Google 行事曆！");
+        loadBookings();
+      });
+    });
+
+    mainEl.querySelectorAll("[data-bk-checkout]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const recordId = btn.getAttribute("data-bk-checkout");
+        const bk = list.find(function (x) { return x.recordId === recordId; });
+        if (bk) openCheckoutModal(bk, data);
+      });
+    });
     mainEl.querySelectorAll("[data-wish-confirm]").forEach(function (btn) {
       btn.addEventListener("click", async function () {
         const recordId = btn.getAttribute("data-wish-confirm");
@@ -363,7 +415,13 @@
       businessHours: cloneBh(cur.businessHours),
       serviceCatalog: Array.isArray(cur.serviceCatalog) && cur.serviceCatalog.length
         ? cur.serviceCatalog.map(function (s) { return { name: String(s.name || ""), price: String(s.price || "") }; })
-        : defaultServices.map(function (s) { return Object.assign({}, s); })
+        : defaultServices.map(function (s) { return Object.assign({}, s); }),
+      addonCatalog: Array.isArray(cur.addonCatalog) && cur.addonCatalog.length
+        ? cur.addonCatalog.map(function (s) { return { name: String(s.name || ""), price: String(s.price || "") }; })
+        : [{ name: "剃腳底毛", price: "100" }, { name: "拆結", price: "200" }, { name: "藥浴", price: "250" }],
+      groomersText: Array.isArray(cur.groomers) && cur.groomers.length ? cur.groomers.join("、") : "沙沙、史丹利",
+      paymentMethodsText: Array.isArray(cur.paymentMethods) && cur.paymentMethods.length ? cur.paymentMethods.join("、") : "現金、轉帳、LINE 轉帳",
+      medicalTagsText: Array.isArray(cur.medicalTags) && cur.medicalTags.length ? cur.medicalTags.join("、") : "皮膚/耳道、情緒/咬人、過敏/禁藥、特殊照護、其他"
     };
     const yesNo = function (name, val) {
       return '<div class="chips-grid">' +
@@ -379,8 +437,7 @@
     mainEl.innerHTML =
       '<button type="button" class="btn btn-secondary btn-sm" id="btnBsBack" style="margin-bottom:10px;">‹ 返回許願單</button>' +
       '<div class="card">' +
-      '  <h2 class="card-title">📅 日期開關與貓／狗限制（快速設定）</h2>' +
-      '  <p class="field-hint" style="margin:0 0 10px;">可隨時關閉特定公休日，或標記「🐶 僅限狗／🐱 僅限貓」（因應美容師排班）。</p>' +
+      '  <h2 class="card-title">📅 日期開關與貓／狗限制</h2>' +
       '  <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">' +
       '    <input class="form-input" id="bsRuleDate" type="date" style="flex:1;" value="' + api.escapeHtml(api.todayIsoTaipei(1)) + '">' +
       '    <select class="form-input" id="bsRuleTime" style="flex:1;">' +
@@ -398,15 +455,13 @@
       "  </div>" +
       "</div>" +
       '<div class="card">' +
-      '  <h2 class="card-title">⚙️ 參數化系統設定（與試算表同步）</h2>' +
-      '  <p class="field-hint" style="margin:0 0 12px;">以下參數皆對應 Google 試算表「設定」分頁，改完免改程式立即生效。</p>' +
+      '  <h2 class="card-title">⚙️ 系統參數設定</h2>' +
       '  <div class="form-group">' +
       '    <label class="form-label" for="bsWishMax">許願單最多可選時段數（1～5）</label>' +
       '    <input class="form-input" id="bsWishMax" type="number" inputmode="numeric" min="1" max="5" step="1" value="' + api.escapeHtml(String(cur.wishMax || 3)) + '">' +
       "  </div>" +
       '  <div class="form-group">' +
-      '    <label class="form-label">客戶端隱藏消費金額（AB 版權限）</label>' + yesNo("hideAmountForClient", cur.hideAmountForClient !== false) +
-      '    <p class="field-hint">選「是」：客人 A 版僅看基本預約與來店紀錄，隱藏消費金額與內部備註。</p>' +
+      '    <label class="form-label">客戶端隱藏消費金額（A 版）</label>' + yesNo("hideAmountForClient", cur.hideAmountForClient !== false) +
       "  </div>" +
       '  <div class="form-group">' +
       '    <label class="form-label">允許客戶在「我的紀錄」自行編修資料</label>' + yesNo("allowClientEdit", cur.allowClientEdit !== false) +
@@ -439,7 +494,6 @@
       '  <div class="form-group">' +
       '    <label class="form-label" for="bsMinNotice">最晚提前幾小時預約</label>' +
       '    <input class="form-input" id="bsMinNotice" type="number" inputmode="decimal" min="0" max="72" step="0.5" value="' + api.escapeHtml(form.minNoticeHours) + '">' +
-      '    <p class="field-hint">例：填 2 代表客人只能約 2 小時之後的時段。</p>' +
       "  </div>" +
       '  <div style="display:flex;justify-content:space-between;align-items:center;margin:10px 0 8px;">' +
       '    <label class="form-label" style="margin:0;">每週營業與公休日</label>' +
@@ -452,13 +506,35 @@
       '    <h2 class="card-title" style="margin:0;">✂️ 服務項目與價格</h2>' +
       '    <button type="button" class="btn btn-outline btn-sm" id="btnAddSvc">＋ 新增項目</button>' +
       "  </div>" +
-      '  <p class="field-hint" style="margin:0 0 10px;">價格可填數字或文字（如「600」、「500起」），留空代表依現場報價。</p>' +
       '  <div id="bsSvcList"></div>' +
+      "</div>" +
+      '<div class="card">' +
+      '  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+      '    <h2 class="card-title" style="margin:0;">➕ 結帳加購子項目</h2>' +
+      '    <button type="button" class="btn btn-outline btn-sm" id="btnAddAddon">＋ 新增加購</button>' +
+      "  </div>" +
+      '  <div id="bsAddonList"></div>' +
+      "</div>" +
+      '<div class="card">' +
+      '  <h2 class="card-title">📋 店內名單與分類標籤（試算表同步）</h2>' +
+      '  <div class="form-group">' +
+      '    <label class="form-label" for="bsGroomers">美容師名單（頓號或逗號分隔）</label>' +
+      '    <input class="form-input" id="bsGroomers" type="text" value="' + api.escapeHtml(form.groomersText) + '">' +
+      "  </div>" +
+      '  <div class="form-group">' +
+      '    <label class="form-label" for="bsPayMethods">結帳收款方式（頓號或逗號分隔）</label>' +
+      '    <input class="form-input" id="bsPayMethods" type="text" value="' + api.escapeHtml(form.paymentMethodsText) + '">' +
+      "  </div>" +
+      '  <div class="form-group" style="margin-bottom:0;">' +
+      '    <label class="form-label" for="bsMedTags">毛孩病歷分類標籤（頓號或逗號分隔）</label>' +
+      '    <input class="form-input" id="bsMedTags" type="text" value="' + api.escapeHtml(form.medicalTagsText) + '">' +
+      "  </div>" +
       "</div>" +
       '<button type="button" class="btn btn-primary btn-block" id="btnBsSave" style="margin-bottom:16px;">儲存全部設定</button>';
 
     const bhListEl = document.getElementById("bsBhList");
     const svcListEl = document.getElementById("bsSvcList");
+    const addonListEl = document.getElementById("bsAddonList");
 
     const captureBhInputs = function () {
       bhListEl.querySelectorAll("[data-bh-day]").forEach(function (row) {
@@ -599,8 +675,39 @@
       });
     };
 
+    const captureAddonInputs = function () {
+      const next = [];
+      addonListEl.querySelectorAll("[data-addon-row]").forEach(function (row) {
+        next.push({
+          name: row.querySelector("[data-addon-name]").value,
+          price: row.querySelector("[data-addon-price]").value
+        });
+      });
+      form.addonCatalog = next;
+    };
+
+    const renderAddonList = function () {
+      addonListEl.innerHTML = form.addonCatalog.map(function (ad, idx) {
+        return (
+          '<div data-addon-row="' + idx + '" style="display:flex;gap:6px;margin-bottom:8px;align-items:center;">' +
+          '  <input class="form-input" style="flex:2;" maxlength="40" placeholder="加購名稱（如：剃腳底毛）" data-addon-name value="' + api.escapeHtml(ad.name) + '">' +
+          '  <input class="form-input" style="flex:1;" maxlength="30" placeholder="金額" data-addon-price value="' + api.escapeHtml(ad.price) + '">' +
+          '  <button type="button" class="btn btn-outline btn-sm" data-addon-del="' + idx + '">刪除</button>' +
+          "</div>"
+        );
+      }).join("");
+      addonListEl.querySelectorAll("[data-addon-del]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          captureAddonInputs();
+          form.addonCatalog.splice(Number(b.getAttribute("data-addon-del")), 1);
+          renderAddonList();
+        });
+      });
+    };
+
     renderBhList();
     renderSvcList();
+    renderAddonList();
 
     document.getElementById("btnCopyBhAll").addEventListener("click", function () {
       captureBhInputs();
@@ -624,6 +731,12 @@
       if (form.serviceCatalog.length >= 30) return api.showToast("最多 30 個服務項目");
       form.serviceCatalog.push({ name: "", price: "" });
       renderSvcList();
+    });
+    document.getElementById("btnAddAddon").addEventListener("click", function () {
+      captureAddonInputs();
+      if (form.addonCatalog.length >= 40) return api.showToast("最多 40 個加購項目");
+      form.addonCatalog.push({ name: "", price: "" });
+      renderAddonList();
     });
 
     const stepInput = document.getElementById("bsStepMin");
@@ -665,6 +778,7 @@
     saveBtn.addEventListener("click", async function () {
       captureBhInputs();
       captureSvcInputs();
+      captureAddonInputs();
       const deposit = "0";
       const hours = "24";
       const bank = "";
@@ -691,6 +805,15 @@
         return { name: String(s.name || "").trim(), price: String(s.price || "").trim() };
       }).filter(function (s) { return Boolean(s.name); });
       if (!cleanServices.length) return api.showToast("至少要有 1 個服務項目");
+      const cleanAddons = form.addonCatalog.map(function (s) {
+        return { name: String(s.name || "").trim(), price: String(s.price || "").trim() };
+      }).filter(function (s) { return Boolean(s.name); });
+      const splitTags = function (id) {
+        return String(document.getElementById(id).value || "").split(/[,，、\n]/).map(function (x) { return x.trim(); }).filter(Boolean);
+      };
+      const cleanGroomers = splitTags("bsGroomers");
+      const cleanPayMethods = splitTags("bsPayMethods");
+      const cleanMedTags = splitTags("bsMedTags");
 
       const closedLabels = dayOrder.filter(function (d) { return !(form.businessHours[d.k] || []).length; }).map(function (d) { return d.label; });
       const ok = await confirmSheet(
@@ -711,7 +834,9 @@
           needShopConfirm: form.needShopConfirm, notifyStaff: form.notifyStaff,
           stepMin: Number(stepMin), capacity: Number(capacity),
           daysAhead: Number(daysAhead), minNoticeHours: Number(minNotice),
-          businessHours: form.businessHours, serviceCatalog: cleanServices
+          businessHours: form.businessHours, serviceCatalog: cleanServices,
+          addonCatalog: cleanAddons, groomers: cleanGroomers,
+          paymentMethods: cleanPayMethods, medicalTags: cleanMedTags
         }
       }, authCtx);
       if (!res || !res.ok) {
@@ -985,8 +1110,7 @@
     }
     const families = res.families || [];
     const html = [
-      '<button type="button" class="btn btn-secondary btn-sm" id="btnFamBack" style="margin-bottom:10px;">‹ 返回顧客查詢</button>',
-      '<div class="notice-banner" style="margin-bottom:10px;"><strong>B 版管理者專用：</strong>可雙向查詢「家庭成員 ↔ 毛孩」，並檢視內部評分與備註（客人端 A 版看不到）。</div>'
+      '<button type="button" class="btn btn-secondary btn-sm" id="btnFamBack" style="margin-bottom:10px;">‹ 返回顧客查詢</button>'
     ];
     families.forEach(function (f) {
       html.push('<div class="card">');
@@ -1187,6 +1311,32 @@
     html.push("</div>");
     html.push('<div class="notice-banner" style="display:flex;justify-content:space-between;"><span>建議下次預約日期</span><strong>' + api.escapeHtml(stats.nextSuggestedDate || "—") + "</strong></div>");
 
+    const medList = data.medicalRecords || [];
+    html.push('<div class="card" style="margin-top:10px;">');
+    html.push(
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
+      '  <h2 class="card-title" style="margin:0;">🩺 毛孩病歷紀錄（' + medList.length + '）</h2>' +
+      '  <button type="button" class="btn btn-secondary btn-sm" id="btnAddMedical">＋ 新增病歷／補登</button>' +
+      "</div>"
+    );
+    if (!medList.length) {
+      html.push('<p class="muted" style="margin:0;">尚無病歷紀錄，到店服務時可隨時新增或補登舊紀錄。</p>');
+    } else {
+      medList.forEach(function (m) {
+        html.push(
+          '<div style="border-left:3px solid var(--brown);padding:6px 10px;margin-bottom:8px;background:#faf7f2;border-radius:0 8px 8px 0;">' +
+          '  <div style="display:flex;justify-content:space-between;align-items:center;font-size:12.5px;margin-bottom:4px;">' +
+          '    <span><strong>' + api.escapeHtml(m.eventDate || "") + '</strong> <span class="pill" style="font-size:11px;">' + api.escapeHtml(m.tag || "其他") + "</span></span>" +
+          '    <span class="muted">' + api.escapeHtml(m.recorder || "") + (m.source === "補登舊紀錄" ? "（補登）" : "") + "</span>" +
+          "  </div>" +
+          '  <div style="font-size:14px;">' + api.escapeHtml(m.content || "") + "</div>" +
+          '  <div class="muted" style="font-size:11.5px;margin-top:3px;">記錄時間：' + api.escapeHtml(m.recordedAt || "") + "</div>" +
+          "</div>"
+        );
+      });
+    }
+    html.push("</div>");
+
     html.push('<button type="button" class="btn btn-primary btn-block" id="btnNewRecord" style="margin-bottom:12px;">＋ 新增本次美容紀錄</button>');
 
     if (records.length === 0) {
@@ -1228,6 +1378,12 @@
       openAddNoteModal("寵物美容筆記（置頂紅字）", function (text) {
         return api.apiPost("staff_add_pet_note", { petId: pet.petId, note: text }, authCtx);
       }, function () { openPetPage(pet.petId, backPhone); });
+    });
+
+    document.getElementById("btnAddMedical").addEventListener("click", function () {
+      openAddMedicalModal(pet, data.medicalTags || ["皮膚/耳道", "情緒/咬人", "過敏/禁藥", "特殊照護", "其他"], data.groomers || ["沙沙", "史丹利"], function () {
+        openPetPage(pet.petId, backPhone);
+      });
     });
 
     document.getElementById("btnNewRecord").addEventListener("click", function () {
@@ -2274,6 +2430,362 @@
     });
   }
 
+  // ---------- 第二波功能：毛孩病歷、快速補單、MOZE 結帳記帳、B 版營收統計 ----------
+  function openAddMedicalModal(pet, tags, groomers, onDone) {
+    openSheetModal("新增病歷紀錄｜" + (pet.name || ""), function (bodyEl, closeFn) {
+      const tagChips = tags.map(function (t, i) {
+        return '<button type="button" class="chip chip-sm ' + (i === 0 ? "selected" : "") + '" data-med-tag="' + api.escapeHtml(t) + '">' + api.escapeHtml(t) + "</button>";
+      }).join("");
+      const groomerOpts = groomers.map(function (g) {
+        return '<option value="' + api.escapeHtml(g) + '">' + api.escapeHtml(g) + "</option>";
+      }).join("");
+      bodyEl.innerHTML =
+        '<div class="form-group">' +
+        '  <label class="form-label">事件日期（可選過去日期補登）</label>' +
+        '  <input class="form-input" id="medDate" type="date" value="' + api.escapeHtml(api.todayIsoTaipei(0)) + '">' +
+        "</div>" +
+        '<div class="form-group">' +
+        '  <label class="form-label">分類標籤</label>' +
+        '  <div class="chips-grid" id="medTagGrid">' + tagChips + "</div>" +
+        "</div>" +
+        '<div class="form-group">' +
+        '  <label class="form-label">記錄者（美容師）</label>' +
+        '  <select class="form-input" id="medRecorder">' + groomerOpts + "</select>" +
+        "</div>" +
+        '<div class="form-group">' +
+        '  <label class="form-label">紀錄來源</label>' +
+        '  <select class="form-input" id="medSource"><option value="現場紀錄">現場紀錄</option><option value="補登舊紀錄">補登舊紀錄</option></select>' +
+        "</div>" +
+        '<div class="form-group">' +
+        '  <label class="form-label">事件內容</label>' +
+        '  <textarea class="form-textarea" id="medContent" placeholder="例如：右耳輕微發紅、吹風機對臉會緊張…"></textarea>' +
+        "</div>" +
+        '<div class="btn-row">' +
+        '  <button type="button" class="btn btn-secondary" id="medCancel">取消</button>' +
+        '  <button type="button" class="btn btn-primary" id="medSave">儲存病歷</button>' +
+        "</div>";
+
+      let selectedTag = tags[0] || "其他";
+      bodyEl.querySelectorAll("[data-med-tag]").forEach(function (b) {
+        b.addEventListener("click", function () {
+          selectedTag = b.getAttribute("data-med-tag");
+          bodyEl.querySelectorAll("[data-med-tag]").forEach(function (x) {
+            x.classList.toggle("selected", x === b);
+          });
+        });
+      });
+      document.getElementById("medCancel").addEventListener("click", closeFn);
+      document.getElementById("medSave").addEventListener("click", async function () {
+        const content = String(document.getElementById("medContent").value || "").trim();
+        if (!content) return api.showToast("請填寫事件內容");
+        const btn = document.getElementById("medSave");
+        btn.disabled = true;
+        btn.textContent = "儲存中…";
+        const res = await api.apiPost("staff_medical_add", {
+          petId: pet.petId,
+          eventDate: document.getElementById("medDate").value,
+          tag: selectedTag,
+          recorder: document.getElementById("medRecorder").value,
+          source: document.getElementById("medSource").value,
+          content: content
+        }, authCtx);
+        if (!res || !res.ok) {
+          btn.disabled = false;
+          btn.textContent = "儲存病歷";
+          return api.showToast(api.errorText(res && res.error, res && res.message));
+        }
+        api.showToast("✅ 病歷已儲存");
+        closeFn();
+        if (onDone) onDone();
+      });
+    });
+  }
+
+  function openQuickBookingModal(data) {
+    const services = Array.isArray(data && data.serviceCatalog) && data.serviceCatalog.length
+      ? data.serviceCatalog : [{ name: "基礎洗澡" }, { name: "日常洗護" }, { name: "全身造型大美容" }];
+    const groomers = Array.isArray(data && data.groomers) && data.groomers.length ? data.groomers : ["沙沙", "史丹利"];
+    openSheetModal("＋ 快速補單（對話轉工作卡）", function (bodyEl, closeFn) {
+      bodyEl.innerHTML =
+        '<div class="form-group">' +
+        '  <label class="form-label">貼上 LINE 對話文字（選填，自動解析手機與時間）</label>' +
+        '  <div style="display:flex;gap:6px;">' +
+        '    <textarea class="form-textarea" id="qbParseText" style="min-height:56px;flex:1;" placeholder="貼上客人對話，例如：0912345678 12/18 14:00 奶茶洗澡"></textarea>' +
+        '    <button type="button" class="btn btn-outline btn-sm" id="qbParseBtn" style="align-self:flex-start;">自動解析</button>' +
+        "  </div>" +
+        "</div>" +
+        '<div class="form-group">' +
+        '  <label class="form-label">飼主手機號碼</label>' +
+        '  <div style="display:flex;gap:6px;">' +
+        '    <input class="form-input" id="qbPhone" type="tel" inputmode="tel" placeholder="0912345678">' +
+        '    <button type="button" class="btn btn-secondary btn-sm" id="qbLookupBtn">帶出毛孩</button>' +
+        "  </div>" +
+        "</div>" +
+        '<div class="form-group" id="qbPetWrap"></div>' +
+        '<div style="display:flex;gap:8px;margin-bottom:10px;">' +
+        '  <div style="flex:1;"><label class="form-label">日期</label><input class="form-input" id="qbDate" type="date" value="' + api.escapeHtml(api.todayIsoTaipei(0)) + '"></div>' +
+        '  <div style="flex:1;"><label class="form-label">時段</label><input class="form-input" id="qbTime" type="time" value="14:00"></div>' +
+        "</div>" +
+        '<div style="display:flex;gap:8px;margin-bottom:10px;">' +
+        '  <div style="flex:1;"><label class="form-label">服務項目</label><select class="form-input" id="qbService">' + services.map(function (s) { return '<option value="' + api.escapeHtml(s.name) + '">' + api.escapeHtml(s.name) + "</option>"; }).join("") + "</select></div>" +
+        '  <div style="flex:1;"><label class="form-label">美容師</label><select class="form-input" id="qbGroomer">' + groomers.map(function (g) { return '<option value="' + api.escapeHtml(g) + '">' + api.escapeHtml(g) + "</option>"; }).join("") + "</select></div>" +
+        "</div>" +
+        '<div class="form-group">' +
+        '  <label class="form-label">備註</label>' +
+        '  <input class="form-input" id="qbNote" type="text" placeholder="對話約定事項…">' +
+        "</div>" +
+        '<label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:14px;">' +
+        '  <input type="checkbox" id="qbSyncCal" checked> 建立時同步寫入 Google 行事曆' +
+        "</label>" +
+        '<div class="btn-row">' +
+        '  <button type="button" class="btn btn-secondary" id="qbCancel">取消</button>' +
+        '  <button type="button" class="btn btn-primary" id="qbSubmit">建立工作卡</button>' +
+        "</div>";
+
+      let foundPets = [];
+      const lookupPets = async function () {
+        const phone = String(document.getElementById("qbPhone").value || "").trim();
+        if (!phone) return api.showToast("請先輸入手機號碼");
+        const wrap = document.getElementById("qbPetWrap");
+        wrap.innerHTML = '<p class="muted" style="margin:0;">查詢中…</p>';
+        const res = await api.apiPost("staff_customer", { phone: phone }, authCtx);
+        if (!res || !res.ok || !res.pets || !res.pets.length) {
+          foundPets = [];
+          wrap.innerHTML = '<p class="muted" style="margin:0;color:var(--red);">找不到此電話的毛孩檔案，請確認電話或先建立顧客單</p>';
+          return;
+        }
+        foundPets = res.pets;
+        wrap.innerHTML =
+          '<label class="form-label">選擇毛孩（可複選）</label>' +
+          '<div class="chips-grid">' +
+          foundPets.map(function (p, i) {
+            return '<label class="chip chip-sm" style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" data-qb-pet="' + api.escapeHtml(p.petId) + '"' + (i === 0 ? " checked" : "") + "> " + api.escapeHtml(p.name) + "</label>";
+          }).join("") +
+          "</div>";
+      };
+
+      document.getElementById("qbLookupBtn").addEventListener("click", lookupPets);
+      document.getElementById("qbParseBtn").addEventListener("click", function () {
+        const txt = String(document.getElementById("qbParseText").value || "");
+        const pm = txt.match(/09\d{8}/);
+        if (pm) document.getElementById("qbPhone").value = pm[0];
+        const dm = txt.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/) || txt.match(/(\d{1,2})[-/](\d{1,2})/);
+        if (dm) {
+          const yr = dm.length === 4 ? dm[1] : String(new Date().getFullYear());
+          const mo = (dm.length === 4 ? dm[2] : dm[1]).padStart(2, "0");
+          const dy = (dm.length === 4 ? dm[3] : dm[2]).padStart(2, "0");
+          document.getElementById("qbDate").value = yr + "-" + mo + "-" + dy;
+        }
+        const tm = txt.match(/(\d{1,2}):(\d{2})/);
+        if (tm) document.getElementById("qbTime").value = tm[1].padStart(2, "0") + ":" + tm[2];
+        document.getElementById("qbNote").value = txt.replace(/\s+/g, " ").trim().slice(0, 120);
+        if (pm) lookupPets();
+        api.showToast("已自動解析對話欄位");
+      });
+      document.getElementById("qbCancel").addEventListener("click", closeFn);
+      document.getElementById("qbSubmit").addEventListener("click", async function () {
+        const phone = String(document.getElementById("qbPhone").value || "").trim();
+        const petIds = [];
+        bodyEl.querySelectorAll("[data-qb-pet]:checked").forEach(function (cb) {
+          petIds.push(cb.getAttribute("data-qb-pet"));
+        });
+        if (!petIds.length) return api.showToast("請先帶出並勾選至少一隻毛孩");
+        const btn = document.getElementById("qbSubmit");
+        btn.disabled = true;
+        btn.textContent = "建立中…";
+        const res = await api.apiPost("staff_quick_booking", {
+          phone: phone,
+          petIds: petIds,
+          date: document.getElementById("qbDate").value,
+          time: document.getElementById("qbTime").value,
+          service: document.getElementById("qbService").value,
+          groomer: document.getElementById("qbGroomer").value,
+          note: document.getElementById("qbNote").value,
+          syncCalendar: document.getElementById("qbSyncCal").checked
+        }, authCtx);
+        if (!res || !res.ok) {
+          btn.disabled = false;
+          btn.textContent = "建立工作卡";
+          return api.showToast(api.errorText(res && res.error, res && res.message));
+        }
+        api.showToast("✅ 工作卡已建立！");
+        closeFn();
+        loadBookings();
+      });
+    });
+  }
+
+  function openCheckoutModal(bk, data) {
+    const services = Array.isArray(data && data.serviceCatalog) && data.serviceCatalog.length
+      ? data.serviceCatalog : [{ name: bk.service || "基礎洗澡", price: "" }];
+    const addons = Array.isArray(data && data.addonCatalog) && data.addonCatalog.length
+      ? data.addonCatalog : [{ name: "剃腳底毛", price: "100" }, { name: "拆結", price: "200" }, { name: "藥浴", price: "250" }];
+    const groomers = Array.isArray(data && data.groomers) && data.groomers.length ? data.groomers : ["沙沙", "史丹利"];
+    const payMethods = Array.isArray(data && data.paymentMethods) && data.paymentMethods.length ? data.paymentMethods : ["現金", "轉帳", "LINE 轉帳"];
+
+    openSheetModal("💳 結帳記帳｜" + (bk.petName || ""), function (bodyEl, closeFn) {
+      const preAddons = String(bk.addons || "").split("、").filter(Boolean);
+      bodyEl.innerHTML =
+        '<div style="display:flex;gap:8px;margin-bottom:10px;">' +
+        '  <div style="flex:1;"><label class="form-label">主服務項目</label><select class="form-input" id="ckService">' +
+        services.map(function (s) {
+          const sel = s.name === bk.service ? " selected" : "";
+          const p = s.price ? ("（$" + s.price + "）") : "";
+          return '<option value="' + api.escapeHtml(s.name) + '" data-price="' + api.escapeHtml(String(s.price || "").replace(/[^\d]/g, "")) + '"' + sel + ">" + api.escapeHtml(s.name + p) + "</option>";
+        }).join("") +
+        "  </select></div>" +
+        '  <div style="flex:1;"><label class="form-label">美容師</label><select class="form-input" id="ckGroomer">' +
+        groomers.map(function (g) {
+          return '<option value="' + api.escapeHtml(g) + '"' + (g === bk.groomer ? " selected" : "") + ">" + api.escapeHtml(g) + "</option>";
+        }).join("") +
+        "  </select></div>" +
+        "</div>" +
+        '<div class="form-group">' +
+        '  <label class="form-label">加購子項目（勾選自動加總參考價）</label>' +
+        '  <div class="chips-grid">' +
+        addons.map(function (a) {
+          const checked = preAddons.indexOf(a.name) !== -1 ? " checked" : "";
+          const p = a.price ? (" +$" + a.price) : "";
+          return '<label class="chip chip-sm" style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" data-ck-addon="' + api.escapeHtml(a.name) + '" data-price="' + api.escapeHtml(String(a.price || "").replace(/[^\d]/g, "")) + '"' + checked + "> " + api.escapeHtml(a.name + p) + "</label>";
+        }).join("") +
+        "  </div>" +
+        "</div>" +
+        '<div style="display:flex;gap:8px;margin-bottom:10px;">' +
+        '  <div style="flex:1;"><label class="form-label">消費型態</label><select class="form-input" id="ckVisitType"><option value="單次"' + (bk.visitType !== "包月" ? " selected" : "") + '>單次</option><option value="包月"' + (bk.visitType === "包月" ? " selected" : "") + ">包月</option></select></div>" +
+        '  <div style="flex:1;"><label class="form-label">收款方式</label><select class="form-input" id="ckPayMethod">' +
+        payMethods.map(function (m) {
+          return '<option value="' + api.escapeHtml(m) + '"' + (m === bk.paymentMethod ? " selected" : "") + ">" + api.escapeHtml(m) + "</option>";
+        }).join("") +
+        "  </select></div>" +
+        "</div>" +
+        '<div class="form-group">' +
+        '  <label class="form-label">實收金額（NT$）</label>' +
+        '  <input class="form-input" id="ckAmount" type="number" inputmode="numeric" value="' + api.escapeHtml(bk.amount !== null && bk.amount !== undefined ? String(bk.amount) : "") + '" placeholder="輸入實收金額">' +
+        "</div>" +
+        '<div class="form-group">' +
+        '  <label class="form-label">結帳備註（內部）</label>' +
+        '  <input class="form-input" id="ckNote" type="text" value="' + api.escapeHtml(bk.checkoutNote || "") + '" placeholder="例如：下次建議修腳底毛">' +
+        "</div>" +
+        '<div class="btn-row">' +
+        '  <button type="button" class="btn btn-secondary" id="ckCancel">取消</button>' +
+        '  <button type="button" class="btn btn-primary" id="ckSubmit">確認結帳</button>' +
+        "</div>";
+
+      const recalc = function () {
+        const svcOpt = document.getElementById("ckService").selectedOptions[0];
+        let sum = Number((svcOpt && svcOpt.getAttribute("data-price")) || 0);
+        bodyEl.querySelectorAll("[data-ck-addon]:checked").forEach(function (cb) {
+          sum += Number(cb.getAttribute("data-price") || 0);
+        });
+        if (sum > 0 && !document.getElementById("ckAmount").dataset.manual) {
+          document.getElementById("ckAmount").value = String(sum);
+        }
+      };
+      document.getElementById("ckAmount").addEventListener("input", function () {
+        this.dataset.manual = "1";
+      });
+      document.getElementById("ckService").addEventListener("change", recalc);
+      bodyEl.querySelectorAll("[data-ck-addon]").forEach(function (cb) { cb.addEventListener("change", recalc); });
+      if (bk.amount === null || bk.amount === undefined) recalc();
+
+      document.getElementById("ckCancel").addEventListener("click", closeFn);
+      document.getElementById("ckSubmit").addEventListener("click", async function () {
+        const amt = String(document.getElementById("ckAmount").value || "").trim();
+        if (amt === "" || isNaN(Number(amt)) || Number(amt) < 0) return api.showToast("請輸入實收金額");
+        const selectedAddons = [];
+        bodyEl.querySelectorAll("[data-ck-addon]:checked").forEach(function (cb) {
+          selectedAddons.push(cb.getAttribute("data-ck-addon"));
+        });
+        const btn = document.getElementById("ckSubmit");
+        btn.disabled = true;
+        btn.textContent = "儲存中…";
+        const res = await api.apiPost("staff_checkout_booking", {
+          recordId: bk.recordId,
+          service: document.getElementById("ckService").value,
+          addons: selectedAddons,
+          groomer: document.getElementById("ckGroomer").value,
+          visitType: document.getElementById("ckVisitType").value,
+          paymentMethod: document.getElementById("ckPayMethod").value,
+          amount: Number(amt),
+          checkoutNote: document.getElementById("ckNote").value
+        }, authCtx);
+        if (!res || !res.ok) {
+          btn.disabled = false;
+          btn.textContent = "確認結帳";
+          return api.showToast(api.errorText(res && res.error, res && res.message));
+        }
+        closeFn();
+        if (res.copyText && navigator.clipboard && navigator.clipboard.writeText) {
+          try { await navigator.clipboard.writeText(res.copyText); api.showToast("✅ 已結帳並複製明細文字！"); }
+          catch (e) { api.showToast("✅ 結帳完成！"); }
+        } else {
+          api.showToast("✅ 結帳完成！");
+        }
+        loadBookings();
+      });
+    });
+  }
+
+  let currentStatsMonth = api.todayIsoTaipei(0).slice(0, 7);
+  async function loadRevenueStats(month) {
+    if (month) currentStatsMonth = month;
+    subView = "revenue";
+    setNavActive("bookings");
+    renderLoading();
+    const res = await api.apiPost("staff_revenue_stats", { month: currentStatsMonth }, authCtx);
+    if (!res || !res.ok) {
+      if (res && res.error === "not_admin") return renderNotAdmin(res.message);
+      mainEl.innerHTML = '<div class="card"><p class="muted">' + api.escapeHtml(api.errorText(res && res.error, res && res.message)) + "</p></div>";
+      return;
+    }
+    renderRevenueStats(res);
+  }
+
+  function renderRevenueStats(data) {
+    const sum = data.summary || { totalRevenue: 0, totalCount: 0, avgTicket: 0 };
+    const renderKvList = function (obj) {
+      const entries = Object.entries(obj || {});
+      if (!entries.length) return '<p class="muted" style="margin:0;">本月尚無資料</p>';
+      return entries.map(function (kv) {
+        return '<div style="display:flex;justify-content:space-between;padding:5px 0;border-bottom:1px solid var(--border);font-size:14px;">' +
+          "<span>" + api.escapeHtml(kv[0]) + "（" + (kv[1].count || 0) + " 筆）</span>" +
+          "<strong>NT$ " + Number(kv[1].amount || 0).toLocaleString("en-US") + "</strong>" +
+          "</div>";
+      }).join("");
+    };
+    const topPetsHtml = (data.topPets || []).map(function (p, i) {
+      return '<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);font-size:14px;cursor:pointer;" data-stat-pet="' + api.escapeHtml(p.petId) + '">' +
+        "<span>" + (i + 1) + ". 🐾 <strong>" + api.escapeHtml(p.petName) + "</strong>（" + api.escapeHtml(p.species) + "・" + p.visitCount + " 次）</span>" +
+        "<strong>NT$ " + Number(p.totalSpent || 0).toLocaleString("en-US") + " ›</strong>" +
+        "</div>";
+    }).join("") || '<p class="muted" style="margin:0;">尚無消費排行資料</p>';
+
+    mainEl.innerHTML =
+      '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;">' +
+      '  <button type="button" class="btn btn-secondary btn-sm" id="btnRevBack">‹ 返回工作卡</button>' +
+      '  <input class="form-input" id="revMonthInput" type="month" style="max-width:160px;" value="' + api.escapeHtml(currentStatsMonth) + '">' +
+      "</div>" +
+      '<div class="stats-grid">' +
+      statTile("本月總營收", "NT$ " + Number(sum.totalRevenue || 0).toLocaleString("en-US")) +
+      statTile("服務筆數", (sum.totalCount || 0) + " 筆") +
+      statTile("平均客單價", "NT$ " + Number(sum.avgTicket || 0).toLocaleString("en-US")) +
+      "</div>" +
+      '<div class="card"><h2 class="card-title">💳 收款方式統計</h2>' + renderKvList(data.byPayment) + "</div>" +
+      '<div class="card"><h2 class="card-title">🐾 犬／貓分類統計</h2>' + renderKvList(data.bySpecies) + "</div>" +
+      '<div class="card"><h2 class="card-title">✂️ 美容師業績</h2>' + renderKvList(data.byGroomer) + "</div>" +
+      '<div class="card"><h2 class="card-title">🏆 毛孩大客消費排行（全期累計）</h2>' + topPetsHtml + "</div>";
+
+    document.getElementById("btnRevBack").addEventListener("click", function () { loadBookings(); });
+    document.getElementById("revMonthInput").addEventListener("change", function () {
+      if (this.value) loadRevenueStats(this.value);
+    });
+    mainEl.querySelectorAll("[data-stat-pet]").forEach(function (el) {
+      el.addEventListener("click", function () {
+        openPetPage(el.getAttribute("data-stat-pet"), "");
+      });
+    });
+  }
+
   // ---------- 網址 ?tab= 直接進指定分頁（店家圖文選單用） ----------
   const TAB_LOADERS = {
     today: loadToday,
@@ -2282,6 +2794,7 @@
     search: loadSearch,
     pending: loadPending,
     settings: openBookingSettings,
+    revenue: loadRevenueStats,
     customer_menu: loadCustomerMenu
   };
 

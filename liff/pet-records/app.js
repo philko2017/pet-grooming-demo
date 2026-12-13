@@ -109,10 +109,9 @@
     mainEl.innerHTML =
       '<div class="fullscreen-state">' +
       '  <div class="state-emoji">🐾</div>' +
-      '  <h2 style="margin:0 0 8px;font-size:19px;color:var(--primary-dark);">還沒有連上您的毛孩紀錄喔</h2>' +
-      '  <p class="muted" style="margin:0 0 18px;max-width:320px;">新客人請先填寫「顧客單」；如果是幫家人代約，點下方「家庭成員綁定」就不用重填！</p>' +
-      '  <div style="display:flex;flex-direction:column;gap:8px;width:100%;max-width:300px;">' +
-      '    <a class="btn btn-primary" href="' + api.escapeHtml(formUrl) + '">📝 我是新客人，填寫顧客單</a>' +
+      '  <h2 style="margin:0 0 18px;font-size:19px;color:var(--primary-dark);">尚未連結毛孩紀錄</h2>' +
+      '  <div style="display:flex;flex-direction:column;gap:10px;width:100%;max-width:300px;">' +
+      '    <a class="btn btn-primary" href="' + api.escapeHtml(formUrl) + '">📝 新客人填寫顧客單</a>' +
       '    <button type="button" class="btn btn-outline" id="btnOpenFamilyBind">🔗 家人已填過，申請家庭綁定</button>' +
       '  </div>' +
       "</div>";
@@ -140,7 +139,7 @@
     const custName = (data.customer && data.customer.name) || "";
     const pets = data.pets || [];
     if (subTitle) {
-      subTitle.textContent = custName ? (custName + " 您好，以下是毛孩的紀錄") : "毛孩歷次紀錄與單據";
+      subTitle.textContent = custName ? (custName + " 的毛孩紀錄") : "毛孩歷次紀錄與單據";
     }
 
     if (pets.length === 0) {
@@ -148,8 +147,8 @@
       mainEl.innerHTML =
         '<div class="fullscreen-state">' +
         '  <div class="state-emoji">🐶</div>' +
-        '  <p class="muted" style="margin:0 0 16px;">目前還沒有看到毛孩資料耶，歡迎先填寫顧客單，讓美容師幫毛孩建檔喔！</p>' +
-        '  <a class="btn btn-primary" href="' + api.escapeHtml(formUrl) + '">📝 去填寫顧客單</a>' +
+        '  <p class="muted" style="margin:0 0 16px;">尚未建立毛孩資料</p>' +
+        '  <a class="btn btn-primary" href="' + api.escapeHtml(formUrl) + '">📝 填寫顧客單</a>' +
         "</div>";
       return;
     }
@@ -168,7 +167,7 @@
     } else {
       html.push(
         '<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;">' +
-        '  <div><strong>🗓️ 還沒有近期預約</strong><div class="muted" style="font-size:13px;">看看最近還有哪些空檔吧～</div></div>' +
+        '  <strong>🗓️ 尚無近期預約</strong>' +
         '  <a class="btn btn-primary btn-sm" href="' + api.escapeHtml(slotsUrl) + '">立即預約 ›</a>' +
         "</div>"
       );
@@ -176,8 +175,8 @@
     pets.forEach(function (pet) {
       const emoji = pet.species === "貓" ? "🐱" : "🐶";
       const lastStr = pet.lastVisitDate
-        ? (api.escapeHtml(pet.name) + " 最近一次來玩是 " + api.escapeHtml(formatMmDd(pet.lastVisitDate)) + " 喔")
-        : "還沒來溫莎城堡玩過喔";
+        ? ("上次來店：" + api.escapeHtml(formatMmDd(pet.lastVisitDate)))
+        : "尚無來店紀錄";
       html.push(
         '<div class="card" data-open-pet="' + api.escapeHtml(pet.petId) + '">' +
         '  <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;cursor:pointer;">' +
