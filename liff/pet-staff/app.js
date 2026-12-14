@@ -421,7 +421,9 @@
         : [{ name: "剃腳底毛", price: "100" }, { name: "拆結", price: "200" }, { name: "藥浴", price: "250" }],
       groomersText: Array.isArray(cur.groomers) && cur.groomers.length ? cur.groomers.join("、") : "沙沙、史丹利",
       paymentMethodsText: Array.isArray(cur.paymentMethods) && cur.paymentMethods.length ? cur.paymentMethods.join("、") : "現金、轉帳、LINE 轉帳",
-      medicalTagsText: Array.isArray(cur.medicalTags) && cur.medicalTags.length ? cur.medicalTags.join("、") : "皮膚/耳道、情緒/咬人、過敏/禁藥、特殊照護、其他"
+      medicalTagsText: Array.isArray(cur.medicalTags) && cur.medicalTags.length ? cur.medicalTags.join("、") : "皮膚/耳道、情緒/咬人、過敏/禁藥、特殊照護、其他",
+      personalityOptsText: Array.isArray(cur.personalityOptions) && cur.personalityOptions.length ? cur.personalityOptions.join("、") : "親人、親狗、親貓、容易緊張、有攻擊性、不會咬人、會咬人、不會咬貓狗、會咬貓狗、抗拒吹風機",
+      healthOptsText: Array.isArray(cur.healthOptions) && cur.healthOptions.length ? cur.healthOptions.join("、") : "狀況良好、心臟病、氣喘、氣管塌陷、癲癇、心絲蟲、手術外傷未癒合、髖關節問題、皮膚敏感／過敏、傳染性疾病、懷孕"
     };
     const yesNo = function (name, val) {
       return '<div class="chips-grid">' +
@@ -525,9 +527,17 @@
       '    <label class="form-label" for="bsPayMethods">結帳收款方式（頓號或逗號分隔）</label>' +
       '    <input class="form-input" id="bsPayMethods" type="text" value="' + api.escapeHtml(form.paymentMethodsText) + '">' +
       "  </div>" +
-      '  <div class="form-group" style="margin-bottom:0;">' +
+      '  <div class="form-group">' +
       '    <label class="form-label" for="bsMedTags">毛孩病歷分類標籤（頓號或逗號分隔）</label>' +
       '    <input class="form-input" id="bsMedTags" type="text" value="' + api.escapeHtml(form.medicalTagsText) + '">' +
+      "  </div>" +
+      '  <div class="form-group">' +
+      '    <label class="form-label" for="bsPersOpts">顧客單「個性描述」選項（頓號或逗號分隔）</label>' +
+      '    <input class="form-input" id="bsPersOpts" type="text" value="' + api.escapeHtml(form.personalityOptsText) + '">' +
+      "  </div>" +
+      '  <div class="form-group" style="margin-bottom:0;">' +
+      '    <label class="form-label" for="bsHealthOpts">顧客單「健康與病史」選項（頓號或逗號分隔）</label>' +
+      '    <input class="form-input" id="bsHealthOpts" type="text" value="' + api.escapeHtml(form.healthOptsText) + '">' +
       "  </div>" +
       "</div>" +
       '<button type="button" class="btn btn-primary btn-block" id="btnBsSave" style="margin-bottom:16px;">儲存全部設定</button>';
@@ -814,6 +824,8 @@
       const cleanGroomers = splitTags("bsGroomers");
       const cleanPayMethods = splitTags("bsPayMethods");
       const cleanMedTags = splitTags("bsMedTags");
+      const cleanPersOpts = splitTags("bsPersOpts");
+      const cleanHealthOpts = splitTags("bsHealthOpts");
 
       const closedLabels = dayOrder.filter(function (d) { return !(form.businessHours[d.k] || []).length; }).map(function (d) { return d.label; });
       const ok = await confirmSheet(
@@ -836,7 +848,8 @@
           daysAhead: Number(daysAhead), minNoticeHours: Number(minNotice),
           businessHours: form.businessHours, serviceCatalog: cleanServices,
           addonCatalog: cleanAddons, groomers: cleanGroomers,
-          paymentMethods: cleanPayMethods, medicalTags: cleanMedTags
+          paymentMethods: cleanPayMethods, medicalTags: cleanMedTags,
+          personalityOptions: cleanPersOpts, healthOptions: cleanHealthOpts
         }
       }, authCtx);
       if (!res || !res.ok) {

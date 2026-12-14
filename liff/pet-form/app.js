@@ -12,15 +12,24 @@
     mockBadge.classList.remove("hidden");
   }
 
-  const PERSONALITY_OPTIONS = [
+  let PERSONALITY_OPTIONS = [
     "親人", "親狗", "親貓", "容易緊張", "有攻擊性",
     "不會咬人", "會咬人", "不會咬貓狗", "會咬貓狗", "抗拒吹風機"
   ];
-  const HEALTH_OPTIONS = [
+  let HEALTH_OPTIONS = [
     "狀況良好", "心臟病", "氣喘", "氣管塌陷", "癲癇",
     "心絲蟲", "手術外傷未癒合", "髖關節問題", "皮膚敏感／過敏",
     "傳染性疾病", "懷孕"
   ];
+  function applyFormOptions(prof) {
+    if (!prof) return;
+    if (Array.isArray(prof.personalityOptions) && prof.personalityOptions.length) {
+      PERSONALITY_OPTIONS = prof.personalityOptions.map(function (s) { return String(s || "").trim(); }).filter(Boolean);
+    }
+    if (Array.isArray(prof.healthOptions) && prof.healthOptions.length) {
+      HEALTH_OPTIONS = prof.healthOptions.map(function (s) { return String(s || "").trim(); }).filter(Boolean);
+    }
+  }
   let serviceCatalog = [
     { name: "基礎洗澡", price: "" },
     { name: "日常洗護", price: "" },
@@ -921,6 +930,7 @@
       return;
     }
     applyServiceCatalog(prof.serviceCatalog);
+    applyFormOptions(prof);
 
     if (!prof.isNew && prof.owner) {
       state.isNew = false;
