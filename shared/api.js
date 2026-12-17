@@ -469,13 +469,25 @@
     if (action === "staff_add_customer_note") {
       const fMap = { "注意事項": "alert", "偏好": "preference", "管理者備註": "staffNote" };
       const k = fMap[params.field] || "alert";
-      const entry = "[" + st.profile.today + " 沙沙] " + params.note;
+      const mmdd = String(st.profile.today || "").slice(5).replace("-", "/");
+      const entry = "[" + mmdd + " 沙沙] " + params.note;
       st.profile.owner[k] = st.profile.owner[k] ? entry + "\n" + st.profile.owner[k] : entry;
       return Promise.resolve({ ok: true, phone: params.phone, field: params.field, value: st.profile.owner[k] });
     }
+    if (action === "staff_set_customer_note") {
+      const fMap = { "注意事項": "alert", "偏好": "preference", "管理者備註": "staffNote", "備註": "note" };
+      const k = fMap[params.field] || "alert";
+      st.profile.owner[k] = String(params.value || "").trim();
+      return Promise.resolve({ ok: true, phone: params.phone, field: params.field, value: st.profile.owner[k] });
+    }
     if (action === "staff_add_pet_note") {
-      const entry = "[" + st.profile.today + " 沙沙] " + params.note;
+      const mmdd = String(st.profile.today || "").slice(5).replace("-", "/");
+      const entry = "[" + mmdd + " 沙沙] " + params.note;
       st.profile.pets[0].groomingNote = st.profile.pets[0].groomingNote ? entry + "\n" + st.profile.pets[0].groomingNote : entry;
+      return Promise.resolve({ ok: true, petId: params.petId, groomingNote: st.profile.pets[0].groomingNote });
+    }
+    if (action === "staff_set_pet_note") {
+      st.profile.pets[0].groomingNote = String(params.value || "").trim();
       return Promise.resolve({ ok: true, petId: params.petId, groomingNote: st.profile.pets[0].groomingNote });
     }
     if (action === "staff_save_record") {
@@ -1113,7 +1125,7 @@
       if (st === "redirecting") return { ok: false, error: "auth", redirecting: true, message: "登入已逾時，正在重新登入…" };
     }
     const timeoutMs = action === "submit_form" ? SLOW_POST_TIMEOUT_MS : POST_TIMEOUT_MS;
-    const send = async function () {
+    const send = async function (retryLeft) {
       const body = Object.assign({}, params || {}, {
         action: action,
         idToken: authCtx && authCtx.idToken ? authCtx.idToken : ""
@@ -1126,16 +1138,20 @@
         body: JSON.stringify(body)
       }, timeoutMs);
       if (!resp.ok) {
+        if (resp.status >= 502 && resp.status <= 504 && retryLeft > 0) {
+          await new Promise(function (r) { setTimeout(r, 800); });
+          return send(retryLeft - 1);
+        }
         return { ok: false, error: "network", message: "伺服器回應失敗，請稍後再試" };
       }
       return await resp.json();
     };
     try {
-      let res = await send();
+      let res = await send(1);
       // 後端說登入過期：換新 token 重送一次；換不到就重新登入
       if (res && res.error === "auth" && authCtx && !authCtx.isMock) {
         const st = refreshAuth(authCtx);
-        if (st === "refreshed") res = await send();
+        if (st === "refreshed") res = await send(0);
         else if (st === "redirecting") return { ok: false, error: "auth", redirecting: true, message: "登入已逾時，正在重新登入…" };
       }
       return res;

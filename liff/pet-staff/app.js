@@ -1180,8 +1180,8 @@
     if (c.alert) {
       html.push(
         '<div class="alert-box">' +
-        '  <div class="alert-box-title"><span>🚨 顧客注意事項（不顯示於客人端）</span><button type="button" class="btn btn-danger btn-sm" data-add-cust-note="注意事項">＋新增</button></div>' +
-        '  <div class="alert-box-body">' + api.escapeHtml(c.alert) + "</div>" +
+        '  <div class="alert-box-title"><span>🚨 顧客注意事項（不顯示於客人端）</span><span style="display:flex;gap:6px;"><button type="button" class="btn btn-outline btn-sm" data-edit-cust-note="注意事項">✏️ 編輯</button><button type="button" class="btn btn-danger btn-sm" data-add-cust-note="注意事項">＋新增</button></span></div>' +
+        '  <div class="alert-box-body" style="white-space:pre-line;">' + api.escapeHtml(c.alert) + "</div>" +
         "</div>"
       );
     } else {
@@ -1203,14 +1203,16 @@
     html.push(
       '<div class="summary-row"><span class="summary-k">電話</span><span class="summary-v">' + api.escapeHtml(c.phone) + "</span></div>" +
       '<div class="summary-row"><span class="summary-k">LINE 綁定</span><span class="summary-v">' + (c.lineUserId ? '<span class="pill pill-green">已綁定</span>' : '<span class="pill pill-amber">未綁定</span>') + "</span></div>" +
-      '<div class="summary-row"><span class="summary-k">偏好</span><span class="summary-v">' + api.escapeHtml(c.preference || "無") + "</span></div>" +
-      '<div class="summary-row"><span class="summary-k">飼主備註</span><span class="summary-v">' + api.escapeHtml(c.note || "無") + "</span></div>" +
-      '<div class="summary-row"><span class="summary-k">管理者備註</span><span class="summary-v">' + api.escapeHtml(c.staffNote || "無") + "</span></div>"
+      '<div class="summary-row"><span class="summary-k">偏好</span><span class="summary-v" style="white-space:pre-line;">' + api.escapeHtml(c.preference || "無") + "</span></div>" +
+      '<div class="summary-row"><span class="summary-k">飼主備註</span><span class="summary-v" style="white-space:pre-line;">' + api.escapeHtml(c.note || "無") + "</span></div>" +
+      '<div class="summary-row"><span class="summary-k">管理者備註</span><span class="summary-v" style="white-space:pre-line;">' + api.escapeHtml(c.staffNote || "無") + "</span></div>"
     );
     html.push(
-      '<div class="btn-row" style="margin-top:10px;">' +
+      '<div class="btn-row" style="margin-top:10px;flex-wrap:wrap;">' +
       '  <button type="button" class="btn btn-secondary btn-sm" data-add-cust-note="偏好">＋ 偏好</button>' +
+      (c.preference ? '  <button type="button" class="btn btn-outline btn-sm" data-edit-cust-note="偏好">✏️ 編輯偏好</button>' : "") +
       '  <button type="button" class="btn btn-secondary btn-sm" data-add-cust-note="管理者備註">＋ 管理者備註</button>' +
+      (c.staffNote ? '  <button type="button" class="btn btn-outline btn-sm" data-edit-cust-note="管理者備註">✏️ 編輯管理者備註</button>' : "") +
       "</div>"
     );
     html.push("</div>");
@@ -1252,6 +1254,15 @@
         }, function () { openCustomerCard(c.phone); });
       });
     });
+    mainEl.querySelectorAll("[data-edit-cust-note]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        const fld = b.getAttribute("data-edit-cust-note");
+        const curVal = fld === "注意事項" ? (c.alert || "") : (fld === "偏好" ? (c.preference || "") : (c.staffNote || ""));
+        openEditNoteModal("顧客" + fld, curVal, function (val) {
+          return api.apiPost("staff_set_customer_note", { phone: c.phone, field: fld, value: val }, authCtx);
+        }, function () { openCustomerCard(c.phone); });
+      });
+    });
     mainEl.querySelectorAll("[data-open-pet]").forEach(function (card) {
       card.addEventListener("click", function () {
         openPetPage(card.getAttribute("data-open-pet"), c.phone);
@@ -1289,8 +1300,8 @@
     if (pet.groomingNote) {
       html.push(
         '<div class="alert-box">' +
-        '  <div class="alert-box-title"><span>🚨 美容筆記（內部警示）</span><button type="button" class="btn btn-danger btn-sm" id="btnAddPetNote">＋新增</button></div>' +
-        '  <div class="alert-box-body">' + api.escapeHtml(pet.groomingNote) + "</div>" +
+        '  <div class="alert-box-title"><span>🚨 美容筆記（內部警示）</span><span style="display:flex;gap:6px;"><button type="button" class="btn btn-outline btn-sm" id="btnEditPetNote">✏️ 編輯</button><button type="button" class="btn btn-danger btn-sm" id="btnAddPetNote">＋新增</button></span></div>' +
+        '  <div class="alert-box-body" style="white-space:pre-line;">' + api.escapeHtml(pet.groomingNote) + "</div>" +
         "</div>"
       );
     } else {
@@ -1343,7 +1354,6 @@
           '    <span class="muted">' + api.escapeHtml(m.recorder || "") + (m.source === "補登舊紀錄" ? "（補登）" : "") + "</span>" +
           "  </div>" +
           '  <div style="font-size:14px;">' + api.escapeHtml(m.content || "") + "</div>" +
-          '  <div class="muted" style="font-size:11.5px;margin-top:3px;">記錄時間：' + api.escapeHtml(m.recordedAt || "") + "</div>" +
           "</div>"
         );
       });
@@ -1386,6 +1396,15 @@
     });
     const toCust = document.getElementById("btnPetToCust");
     if (toCust) toCust.addEventListener("click", function () { openCustomerCard(cust.phone); });
+
+    const editPetNoteBtn = document.getElementById("btnEditPetNote");
+    if (editPetNoteBtn) {
+      editPetNoteBtn.addEventListener("click", function () {
+        openEditNoteModal("寵物美容筆記", pet.groomingNote || "", function (val) {
+          return api.apiPost("staff_set_pet_note", { petId: pet.petId, value: val }, authCtx);
+        }, function () { openPetPage(pet.petId, backPhone); });
+      });
+    }
 
     document.getElementById("btnAddPetNote").addEventListener("click", function () {
       openAddNoteModal("寵物美容筆記（置頂紅字）", function (text) {
@@ -1430,16 +1449,61 @@
     openSheetModal("新增" + title, function (bodyEl, closeFn) {
       bodyEl.innerHTML =
         '<div class="form-group">' +
-        '  <label class="form-label">內容（送出會自動附上日期與您的名字）</label>' +
-        '  <textarea class="form-textarea" id="inNoteContent" placeholder="輸入注意事項或紀錄…"></textarea>' +
+        '  <textarea class="form-textarea" id="inNoteContent" placeholder="輸入注意事項或紀錄（將自動附上日期與您的名字）…"></textarea>' +
         "</div>" +
         '<button type="button" class="btn btn-primary btn-block" id="btnSaveNote">儲存</button>';
-      document.getElementById("btnSaveNote").addEventListener("click", async function () {
+      let saving = false;
+      const saveBtn = document.getElementById("btnSaveNote");
+      saveBtn.addEventListener("click", async function () {
+        if (saving) return;
         const txt = document.getElementById("inNoteContent").value.trim();
         if (!txt) return api.showToast("請輸入內容");
+        saving = true;
+        saveBtn.disabled = true;
+        saveBtn.textContent = "儲存中…";
         const res = await submitFn(txt);
-        if (!res || !res.ok) return api.showToast(api.errorText(res && res.error, res && res.message));
+        if (!res || !res.ok) {
+          saving = false;
+          saveBtn.disabled = false;
+          saveBtn.textContent = "儲存";
+          return api.showToast(api.errorText(res && res.error, res && res.message));
+        }
         api.showToast("已新增");
+        closeFn();
+        onDone();
+      });
+    });
+  }
+
+  function openEditNoteModal(title, currentVal, submitFn, onDone) {
+    openSheetModal("編輯" + title, function (bodyEl, closeFn) {
+      bodyEl.innerHTML =
+        '<div class="form-group">' +
+        '  <textarea class="form-textarea" id="inEditNoteContent" style="min-height:140px;">' + api.escapeHtml(currentVal || "") + "</textarea>" +
+        "</div>" +
+        '<div class="btn-row">' +
+        '  <button type="button" class="btn btn-outline" id="btnClearNote">清空</button>' +
+        '  <button type="button" class="btn btn-primary" style="flex:2;" id="btnSaveEditNote">儲存變更</button>' +
+        "</div>";
+      let saving = false;
+      document.getElementById("btnClearNote").addEventListener("click", function () {
+        document.getElementById("inEditNoteContent").value = "";
+      });
+      const saveBtn = document.getElementById("btnSaveEditNote");
+      saveBtn.addEventListener("click", async function () {
+        if (saving) return;
+        saving = true;
+        saveBtn.disabled = true;
+        saveBtn.textContent = "儲存中…";
+        const txt = document.getElementById("inEditNoteContent").value.trim();
+        const res = await submitFn(txt);
+        if (!res || !res.ok) {
+          saving = false;
+          saveBtn.disabled = false;
+          saveBtn.textContent = "儲存變更";
+          return api.showToast(api.errorText(res && res.error, res && res.message));
+        }
+        api.showToast("已更新");
         closeFn();
         onDone();
       });
@@ -1483,7 +1547,13 @@
         '<label style="display:flex;align-items:center;gap:8px;margin-bottom:14px;"><input type="checkbox" id="rSigned" ' + (r.signedBack ? "checked" : "") + ' style="width:20px;height:20px;"><span>顧客單已簽回歸檔</span></label>' +
         '<button type="button" class="btn btn-primary btn-block" id="btnSaveRec">儲存紀錄</button>';
 
-      document.getElementById("btnSaveRec").addEventListener("click", async function () {
+      let savingRec = false;
+      const saveRecBtn = document.getElementById("btnSaveRec");
+      saveRecBtn.addEventListener("click", async function () {
+        if (savingRec) return;
+        savingRec = true;
+        saveRecBtn.disabled = true;
+        saveRecBtn.textContent = "儲存中…";
         const params = {
           petId: petId,
           fields: {
@@ -1507,6 +1577,9 @@
         }
         const res = await api.apiPost("staff_save_record", params, authCtx);
         if (!res || !res.ok) {
+          savingRec = false;
+          saveRecBtn.disabled = false;
+          saveRecBtn.textContent = "儲存紀錄";
           api.showToast(api.errorText(res && res.error, res && res.message));
           if (res && res.error === "stale") {
             closeFn();
