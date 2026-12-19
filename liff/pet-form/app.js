@@ -50,11 +50,39 @@
   let authCtx = null;
   let submitting = false;
 
+  function createEmptyPetDraft() {
+    return {
+      draftKey: "__new__" + (++newPetDraftSeq),
+      petId: "",
+      name: "",
+      species: "犬",
+      breed: "",
+      gender: "男生",
+      neutered: "是",
+      size: "小型",
+      weight: "",
+      age: "",
+      microchip: "",
+      personalityTags: [],
+      personalityExtra: "",
+      groomingExperience: "",
+      healthTags: ["狀況良好"],
+      healthExtra: "",
+      visualCheck: "正常",
+      emergencyMethod: "就近醫院",
+      designatedHospital: ""
+    };
+  }
+
+  let newPetDraftSeq = 0;
+
   const state = {
     step: 1, // 1..5 或 "success"
     isNew: true,
     pets: [],
-    selectedPetId: "",
+    selectedPetIds: [],
+    petDrafts: [createEmptyPetDraft()],
+    activePetIdx: 0,
     fromUrlDate: "",
     fromUrlTime: "",
     fromUrlPet: "",
@@ -74,26 +102,7 @@
       socialTag: "",
       note: ""
     },
-    pet: {
-      petId: "",
-      name: "",
-      species: "犬",
-      breed: "",
-      gender: "男生",
-      neutered: "是",
-      size: "小型",
-      weight: "",
-      age: "",
-      microchip: "",
-      personalityTags: [],
-      personalityExtra: "",
-      groomingExperience: "",
-      healthTags: ["狀況良好"],
-      healthExtra: "",
-      visualCheck: "正常",
-      emergencyMethod: "就近醫院",
-      designatedHospital: ""
-    },
+    pet: null,
     booking: {
       date: api.todayIsoTaipei(0),
       time: "14:00",
@@ -102,6 +111,7 @@
       note: ""
     }
   };
+  state.pet = state.petDrafts[0];
 
   function newRequestId() {
     if (window.crypto && typeof window.crypto.randomUUID === "function") {
@@ -135,11 +145,11 @@
     return { tags: tags, extra: extras.join("、") };
   }
 
-  function applyPetToState(p) {
+  function makePetDraftFromStored(p) {
     const pers = splitTags(p.personality, PERSONALITY_OPTIONS);
     const hlth = splitTags(p.healthNote, HEALTH_OPTIONS);
-    state.selectedPetId = p.petId || "";
-    state.pet = {
+    return {
+      draftKey: p.petId || ("__pet__" + (++newPetDraftSeq)),
       petId: p.petId || "",
       name: p.name || "",
       species: p.species || "犬",
@@ -161,30 +171,46 @@
     };
   }
 
+  function syncDraftsFromSelection(keepNewDrafts) {
+    const prevById = {};
+    state.petDrafts.forEach(function (d) {
+      if (d.petId) prevById[d.petId] = d;
+    });
+    const next = [];
+    state.selectedPetIds.forEach(function (pid) {
+      if (prevById[pid]) {
+        next.push(prevById[pid]);
+      } else {
+        const stored = state.pets.find(function (p) { return p.petId === pid; });
+        if (stored) next.push(makePetDraftFromStored(stored));
+      }
+    });
+    if (keepNewDrafts) {
+      state.petDrafts.forEach(function (d) {
+        if (!d.petId && (d.name || keepNewDrafts === "all")) next.push(d);
+      });
+    }
+    if (!next.length) next.push(createEmptyPetDraft());
+    state.petDrafts = next;
+    if (state.activePetIdx >= state.petDrafts.length) state.activePetIdx = 0;
+    state.pet = state.petDrafts[state.activePetIdx];
+  }
+
+  function applyPetToState(p) {
+    if (!p || !p.petId) return;
+    if (state.selectedPetIds.indexOf(p.petId) === -1) {
+      state.selectedPetIds = [p.petId];
+    }
+    syncDraftsFromSelection(false);
+  }
+
   function resetPetForAnother() {
-    state.selectedPetId = "";
+    state.selectedPetIds = [];
     state.termsAccepted = false;
     state.requestId = newRequestId();
-    state.pet = {
-      petId: "",
-      name: "",
-      species: "犬",
-      breed: "",
-      gender: "男生",
-      neutered: "是",
-      size: "小型",
-      weight: "",
-      age: "",
-      microchip: "",
-      personalityTags: [],
-      personalityExtra: "",
-      groomingExperience: "",
-      healthTags: ["狀況良好"],
-      healthExtra: "",
-      visualCheck: "正常",
-      emergencyMethod: "就近醫院",
-      designatedHospital: ""
-    };
+    state.petDrafts = [createEmptyPetDraft()];
+    state.activePetIdx = 0;
+    state.pet = state.petDrafts[0];
     state.booking.serviceTags = [];
     state.booking.serviceCustom = "";
     state.booking.note = "";
@@ -196,15 +222,17 @@
     return list.join("＋");
   }
 
-  function getComposedPersonality() {
-    const list = state.pet.personalityTags.slice();
-    if (state.pet.personalityExtra.trim()) list.push(state.pet.personalityExtra.trim());
+  function getComposedPersonality(petObj) {
+    const p = petObj || state.pet;
+    const list = p.personalityTags.slice();
+    if (p.personalityExtra.trim()) list.push(p.personalityExtra.trim());
     return list.join(", ");
   }
 
-  function getComposedHealth() {
-    const list = state.pet.healthTags.slice();
-    if (state.pet.healthExtra.trim()) list.push(state.pet.healthExtra.trim());
+  function getComposedHealth(petObj) {
+    const p = petObj || state.pet;
+    const list = p.healthTags.slice();
+    if (p.healthExtra.trim()) list.push(p.healthExtra.trim());
     return list.join(", ");
   }
 
@@ -352,20 +380,32 @@
         "</div></div>"
       );
     } else if (state.step === 2) {
+      const unsavedNew = state.petDrafts.filter(function (d) { return !d.petId && d.name; });
+      const totalSelected = state.selectedPetIds.length + unsavedNew.length;
       html.push('<div class="card">');
-      html.push('<h2 class="card-title">🐾 Step 2｜選擇本次要美容的毛孩</h2>');
-      html.push('<p class="muted" style="margin:0 0 12px;">點選毛孩卡片會自動帶入過去填過的資料，或幫另一隻新毛孩建檔。</p>');
+      html.push('<h2 class="card-title">🐾 Step 2｜選擇本次要美容的毛孩（可複選）</h2>');
+      html.push('<p class="muted" style="margin:0 0 12px;">可勾選一隻或多隻一起預約的毛孩（會自動帶入資料），或幫新毛孩建檔。</p>');
       state.pets.forEach(function (p) {
-        const active = state.selectedPetId === p.petId;
+        const active = state.selectedPetIds.indexOf(p.petId) !== -1;
         html.push(
           '<div class="card" style="cursor:pointer;border-width:2px;border-color:' + (active ? "var(--primary)" : "var(--border)") + ';background:' + (active ? "#FFFDF9" : "#FFF") + ';" data-pick-pet="' + api.escapeHtml(p.petId) + '">' +
           '  <div style="display:flex;justify-content:space-between;align-items:center;">' +
-          '    <strong style="font-size:17px;">' + (p.species === "貓" ? "🐱 " : "🐶 ") + api.escapeHtml(p.name) + "</strong>" +
+          '    <strong style="font-size:17px;">' + (active ? "☑️ " : "☐ ") + (p.species === "貓" ? "🐱 " : "🐶 ") + api.escapeHtml(p.name) + "</strong>" +
           '    <span class="pill">' + api.escapeHtml(p.species || "") + (p.breed ? "・" + api.escapeHtml(p.breed) : "") + "</span>" +
           "  </div>" +
           '  <div class="muted" style="margin-top:4px;">' +
           (p.weight ? "體重 " + api.escapeHtml(p.weight) + " kg　" : "") +
           (p.age ? "年齡 " + api.escapeHtml(p.age) : "") +
+          "  </div>" +
+          "</div>"
+        );
+      });
+      unsavedNew.forEach(function (np) {
+        html.push(
+          '<div class="card" style="border-width:2px;border-color:var(--primary);background:#FFFDF9;">' +
+          '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+          '    <strong style="font-size:16px;">☑️ ' + (np.species === "貓" ? "🐱 " : "🐶 ") + api.escapeHtml(np.name) + '（新毛孩）</strong>' +
+          '    <button type="button" class="btn btn-outline btn-sm" data-remove-new-pet="' + api.escapeHtml(np.draftKey) + '">移除</button>' +
           "  </div>" +
           "</div>"
         );
@@ -377,12 +417,22 @@
       html.push(
         '<div class="sticky-footer"><div class="sticky-footer-inner">' +
         '  <button type="button" class="btn btn-secondary" id="btnBack2">上一步</button>' +
-        '  <button type="button" class="btn btn-primary" style="flex:2;" id="btnNext2">下一步</button>' +
+        '  <button type="button" class="btn btn-primary" style="flex:2;" id="btnNext2">下一步' + (totalSelected > 0 ? "（已選 " + totalSelected + " 隻）" : "") + "</button>" +
         "</div></div>"
       );
     } else if (state.step === 3) {
+      if (state.petDrafts.length > 1) {
+        html.push('<div class="card" style="padding:10px 12px;">');
+        html.push('<div class="muted" style="margin-bottom:6px;">本次共選 ' + state.petDrafts.length + ' 隻毛孩（點此切換檢視／修改資料）：</div>');
+        html.push('<div class="chips-grid">');
+        state.petDrafts.forEach(function (d, idx) {
+          const label = (d.species === "貓" ? "🐱 " : "🐶 ") + (d.name || ("新毛孩 " + (idx + 1)));
+          html.push('<button type="button" class="chip chip-sm ' + (idx === state.activePetIdx ? "selected" : "") + '" data-switch-pet-idx="' + idx + '">' + api.escapeHtml(label) + "</button>");
+        });
+        html.push("</div></div>");
+      }
       html.push('<div class="card">');
-      html.push('<h2 class="card-title">🐶 Step 3｜毛寶貝基本資料</h2>');
+      html.push('<h2 class="card-title">🐶 Step 3｜毛寶貝基本資料' + (state.petDrafts.length > 1 && state.pet.name ? ("（" + api.escapeHtml(state.pet.name) + "）") : "") + "</h2>");
       html.push(
         '<div class="form-group">' +
         '  <label class="form-label" for="inPetName">毛寶貝名字／暱稱<span class="req-star">*</span></label>' +
@@ -487,7 +537,15 @@
       html.push("</div>");
 
       html.push('<div class="card">');
-      html.push('<h2 class="card-title">🩺 Step 4-2｜個性與健康狀況</h2>');
+      html.push('<h2 class="card-title">🩺 Step 4-2｜個性與健康狀況' + (state.petDrafts.length > 1 && state.pet.name ? ("（" + api.escapeHtml(state.pet.name) + "）") : "") + "</h2>");
+      if (state.petDrafts.length > 1) {
+        html.push('<div style="margin-bottom:10px;"><div class="muted" style="margin-bottom:6px;">切換毛孩檢查個性與健康：</div><div class="chips-grid">');
+        state.petDrafts.forEach(function (d, idx) {
+          const label = (d.species === "貓" ? "🐱 " : "🐶 ") + (d.name || ("毛孩 " + (idx + 1)));
+          html.push('<button type="button" class="chip chip-sm ' + (idx === state.activePetIdx ? "selected" : "") + '" data-switch-pet-idx="' + idx + '">' + api.escapeHtml(label) + "</button>");
+        });
+        html.push("</div></div>");
+      }
       html.push(
         '<div class="form-group">' +
         '  <label class="form-label">個性描述（可複選）</label>' +
@@ -543,17 +601,22 @@
       );
     } else if (state.step === 5) {
       const svc = getComposedService();
-      const pers = getComposedPersonality();
-      const hlth = getComposedHealth();
+      const petSummaryText = state.petDrafts.map(function (p) {
+        return p.name + "（" + p.species + (p.breed ? "・" + p.breed : "") + "）";
+      }).join("、");
+      const persHlthSummary = state.petDrafts.map(function (p) {
+        const joined = [getComposedPersonality(p), getComposedHealth(p)].filter(Boolean).join("｜");
+        return state.petDrafts.length > 1 ? (p.name + "：" + (joined || "無特別補充")) : (joined || "無特別補充");
+      }).join("；");
       html.push('<div class="card">');
       html.push('<h2 class="card-title">✅ Step 5｜填寫內容確認</h2>');
       html.push(summaryRow("飼主稱呼", state.owner.name));
       html.push(summaryRow("聯絡電話", state.owner.phone));
       if (state.owner.realName) html.push(summaryRow("真實姓名", state.owner.realName));
-      html.push(summaryRow("毛寶貝", state.pet.name + "（" + state.pet.species + (state.pet.breed ? "・" + state.pet.breed : "") + "）"));
+      html.push(summaryRow("毛寶貝" + (state.petDrafts.length > 1 ? "（共 " + state.petDrafts.length + " 隻）" : ""), petSummaryText));
       html.push(summaryRow("預約時間", state.booking.date + " " + state.booking.time));
       html.push(summaryRow("服務項目", svc));
-      html.push(summaryRow("個性／健康", [pers, hlth].filter(Boolean).join("｜") || "無特別補充"));
+      html.push(summaryRow("個性／健康", persHlthSummary));
       html.push(summaryRow("緊急送醫", state.pet.emergencyMethod + (state.pet.emergencyMethod === "指定醫院" && state.pet.designatedHospital ? "（" + state.pet.designatedHospital + "）" : "")));
       html.push(summaryRow("照片分享", state.owner.photoConsent));
       html.push("</div>");
@@ -624,14 +687,30 @@
       mainEl.querySelectorAll("[data-pick-pet]").forEach(function (card) {
         card.addEventListener("click", function () {
           const id = card.getAttribute("data-pick-pet");
-          const found = state.pets.find(function (p) { return p.petId === id; });
-          if (found) applyPetToState(found);
-          state.step = 3;
-          renderStep(true);
+          const idx = state.selectedPetIds.indexOf(id);
+          if (idx === -1) state.selectedPetIds.push(id);
+          else state.selectedPetIds.splice(idx, 1);
+          renderStep(false);
+        });
+      });
+      mainEl.querySelectorAll("[data-remove-new-pet]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          const key = btn.getAttribute("data-remove-new-pet");
+          state.petDrafts = state.petDrafts.filter(function (d) { return d.draftKey !== key; });
+          renderStep(false);
         });
       });
       document.getElementById("btnNewPet").addEventListener("click", function () {
-        resetPetForAnother();
+        syncDraftsFromSelection(true);
+        const freshNew = createEmptyPetDraft();
+        if (state.petDrafts.length === 1 && !state.petDrafts[0].petId && !state.petDrafts[0].name) {
+          state.petDrafts[0] = freshNew;
+          state.activePetIdx = 0;
+        } else {
+          state.petDrafts.push(freshNew);
+          state.activePetIdx = state.petDrafts.length - 1;
+        }
+        state.pet = state.petDrafts[state.activePetIdx];
         state.step = 3;
         renderStep(true);
       });
@@ -640,13 +719,28 @@
         renderStep(true);
       });
       document.getElementById("btnNext2").addEventListener("click", function () {
-        if (!state.selectedPetId && state.pets.length > 0) {
-          applyPetToState(state.pets[0]);
+        const unsavedNew = state.petDrafts.filter(function (d) { return !d.petId && d.name; });
+        if (!state.selectedPetIds.length && !unsavedNew.length) {
+          return api.showToast("請至少勾選 1 隻毛孩，或點「＋ 新增一隻毛孩」");
         }
+        syncDraftsFromSelection(true);
+        state.activePetIdx = 0;
+        state.pet = state.petDrafts[0];
         state.step = 3;
         renderStep(true);
       });
     } else if (state.step === 3) {
+      mainEl.querySelectorAll("[data-switch-pet-idx]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          captureCurrentStepInputs();
+          const idx = Number(btn.getAttribute("data-switch-pet-idx"));
+          if (idx >= 0 && idx < state.petDrafts.length) {
+            state.activePetIdx = idx;
+            state.pet = state.petDrafts[idx];
+            renderStep(false);
+          }
+        });
+      });
       const bindSingle = function (attr, key) {
         mainEl.querySelectorAll("[" + attr + "]").forEach(function (btn) {
           btn.addEventListener("click", function () {
@@ -667,12 +761,36 @@
       });
       document.getElementById("btnNext3").addEventListener("click", function () {
         captureCurrentStepInputs();
-        if (!state.pet.name) return api.showToast("請填寫毛寶貝的名字喔！");
-        if (!state.pet.species) return api.showToast("請選擇狗狗或貓咪");
+        for (let i = 0; i < state.petDrafts.length; i++) {
+          const d = state.petDrafts[i];
+          if (!d.name) {
+            state.activePetIdx = i;
+            state.pet = d;
+            renderStep(true);
+            return api.showToast("請填寫第 " + (i + 1) + " 隻毛寶貝的名字喔！");
+          }
+          if (!d.species) {
+            state.activePetIdx = i;
+            state.pet = d;
+            renderStep(true);
+            return api.showToast("請選擇「" + d.name + "」是狗狗或貓咪");
+          }
+        }
         state.step = 4;
         renderStep(true);
       });
     } else if (state.step === 4) {
+      mainEl.querySelectorAll("[data-switch-pet-idx]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          captureCurrentStepInputs();
+          const idx = Number(btn.getAttribute("data-switch-pet-idx"));
+          if (idx >= 0 && idx < state.petDrafts.length) {
+            state.activePetIdx = idx;
+            state.pet = state.petDrafts[idx];
+            renderStep(false);
+          }
+        });
+      });
       mainEl.querySelectorAll("[data-time]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           state.booking.time = btn.getAttribute("data-time");
@@ -767,6 +885,27 @@
 
     if (!state.requestId) state.requestId = newRequestId();
 
+    const petsPayload = state.petDrafts.map(function (p) {
+      return {
+        petId: p.petId || "",
+        name: p.name,
+        species: p.species,
+        breed: p.breed,
+        size: p.size,
+        weight: p.weight,
+        age: p.age,
+        gender: p.gender,
+        neutered: p.neutered,
+        microchip: p.microchip,
+        personality: getComposedPersonality(p),
+        groomingExperience: p.groomingExperience,
+        healthNote: getComposedHealth(p),
+        visualCheck: p.visualCheck,
+        emergencyMethod: p.emergencyMethod,
+        designatedHospital: p.emergencyMethod === "指定醫院" ? p.designatedHospital : ""
+      };
+    });
+
     const payload = {
       requestId: state.requestId,
       owner: {
@@ -781,24 +920,8 @@
         socialTag: state.owner.socialTag,
         note: state.owner.note
       },
-      pet: {
-        petId: state.selectedPetId || "",
-        name: state.pet.name,
-        species: state.pet.species,
-        breed: state.pet.breed,
-        size: state.pet.size,
-        weight: state.pet.weight,
-        age: state.pet.age,
-        gender: state.pet.gender,
-        neutered: state.pet.neutered,
-        microchip: state.pet.microchip,
-        personality: getComposedPersonality(),
-        groomingExperience: state.pet.groomingExperience,
-        healthNote: getComposedHealth(),
-        visualCheck: state.pet.visualCheck,
-        emergencyMethod: state.pet.emergencyMethod,
-        designatedHospital: state.pet.emergencyMethod === "指定醫院" ? state.pet.designatedHospital : ""
-      },
+      pets: petsPayload,
+      pet: petsPayload[0],
       booking: {
         service: getComposedService(),
         date: state.booking.date,
@@ -839,13 +962,14 @@
   function renderSuccess() {
     if (stepSubtitle) stepSubtitle.textContent = "填寫完成！謝謝您";
     const r = state.lastResult || {};
+    const displayPetNames = r.petNames || state.petDrafts.map(function (p) { return p.name; }).filter(Boolean).join("、") || state.pet.name;
     const html = [];
     html.push('<div class="card" style="text-align:center;padding:24px 16px;">');
     html.push('  <div class="state-emoji">🎉</div>');
     html.push('  <h2 style="margin:0 0 8px;color:var(--primary-dark);">填寫完成！謝謝您</h2>');
     html.push(
       '  <p style="margin:0 0 12px;">我們已經收到 <strong>' +
-      api.escapeHtml(state.pet.name) +
+      api.escapeHtml(displayPetNames) +
       "</strong> 的資料囉！<br>預約時間：<strong>" +
       api.escapeHtml(state.booking.date) +
       " " +
@@ -865,7 +989,7 @@
         "</div>"
       );
     }
-    html.push('<p class="muted" style="margin:8px 0 18px;">溫莎城堡寵物沙龍期待與您和 ' + api.escapeHtml(state.pet.name) + " 見面，到店時再麻煩於櫃檯簽名確認即可。</p>");
+    html.push('<p class="muted" style="margin:8px 0 18px;">溫莎城堡寵物沙龍期待與您和 ' + api.escapeHtml(displayPetNames) + " 見面，到店時再麻煩於櫃檯簽名確認即可。</p>");
     html.push(
       '  <div class="btn-row" style="flex-direction:column;">' +
       '    <button type="button" class="btn btn-primary" id="btnCloseLiff">關閉視窗</button>' +
@@ -957,6 +1081,8 @@
         const targetNorm = normalizePetSimple(state.fromUrlPet);
         const hit = state.pets.find(function (p) { return normalizePetSimple(p.name) === targetNorm; });
         if (hit) applyPetToState(hit);
+      } else if (state.pets.length === 1) {
+        applyPetToState(state.pets[0]);
       }
     }
 

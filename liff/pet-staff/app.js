@@ -21,8 +21,13 @@
   let todayDate = api.todayIsoTaipei(0);
   let searchKeyword = "";
   let pendingFilter = "待處理";
-  let calView = "week"; // "week" | "day"
+  let calMode = "calendar"; // "calendar" | "slots_editor"
+  let calView = "week"; // "month" | "week" | "day"
   let calAnchor = todayDate;
+  let calMonthSelectedDate = todayDate;
+  let slotsEditorDate = "";
+  let slotsEditorData = null;
+  let slotsEditorRules = {};
 
   function loadCalHidden() {
     try {
@@ -440,6 +445,8 @@
       '<button type="button" class="btn btn-secondary btn-sm" id="btnBsBack" style="margin-bottom:10px;">‹ 返回許願單</button>' +
       '<div class="card">' +
       '  <h2 class="card-title">📅 日期開關與貓／狗限制</h2>' +
+      '  <button type="button" class="btn btn-primary btn-block" id="btnOpenSlotsEditorFromBs" style="margin-bottom:10px;">🎛️ 用客人空檔介面直接編輯（點格子開關）›</button>' +
+      '  <p class="field-hint" style="margin:0 0 10px;">也可以直接在下方快速指定單日或單時段規則：</p>' +
       '  <div style="display:flex;gap:8px;align-items:center;margin-bottom:8px;">' +
       '    <input class="form-input" id="bsRuleDate" type="date" style="flex:1;" value="' + api.escapeHtml(api.todayIsoTaipei(1)) + '">' +
       '    <select class="form-input" id="bsRuleTime" style="flex:1;">' +
@@ -758,6 +765,12 @@
           b.classList.toggle("selected", b.getAttribute("data-step-preset") === v);
         });
       });
+    });
+
+    document.getElementById("btnOpenSlotsEditorFromBs").addEventListener("click", function () {
+      calMode = "slots_editor";
+      slotsEditorDate = String((document.getElementById("bsRuleDate") && document.getElementById("bsRuleDate").value) || "").trim();
+      loadSlotsEditor();
     });
 
     mainEl.querySelectorAll("[data-day-rule]").forEach(function (btn) {
@@ -2007,15 +2020,76 @@
     });
   }
 
+  function getMonthGridRange(iso) {
+    const m = String(iso || todayDate).match(/^(\d{4})-(\d{2})-/);
+    const year = m ? parseInt(m[1], 10) : 2026;
+    const month = m ? parseInt(m[2], 10) : 12;
+    const ym = String(year).padStart(4, "0") + "-" + String(month).padStart(2, "0");
+    const firstDay = ym + "-01";
+    const lastDayNum = new Date(Date.UTC(year, month, 0)).getUTCDate();
+    const lastDay = ym + "-" + String(lastDayNum).padStart(2, "0");
+    const firstWd = new Date(Date.parse(firstDay + "T00:00:00+08:00") + 8 * 3600000).getUTCDay();
+    const diffToMon = firstWd === 0 ? -6 : 1 - firstWd;
+    const gridFrom = shiftIsoDate(firstDay, diffToMon);
+    const lastWd = new Date(Date.parse(lastDay + "T00:00:00+08:00") + 8 * 3600000).getUTCDay();
+    const diffToSun = lastWd === 0 ? 0 : 7 - lastWd;
+    const gridTo = shiftIsoDate(lastDay, diffToSun);
+    return { year: year, month: month, ym: ym, firstDay: firstDay, lastDay: lastDay, from: gridFrom, to: gridTo, title: year + " 年 " + month + " 月" };
+  }
+
+  function shiftIsoMonth(iso, deltaMonths) {
+    const m = String(iso || todayDate).match(/^(\d{4})-(\d{2})-/);
+    const y = m ? parseInt(m[1], 10) : 2026;
+    const mo = m ? parseInt(m[2], 10) - 1 : 11;
+    const d = new Date(Date.UTC(y, mo + deltaMonths, 1));
+    return d.getUTCFullYear() + "-" + String(d.getUTCMonth() + 1).padStart(2, "0") + "-01";
+  }
+
+  function renderCalModeTabsHtml() {
+    return (
+      '<div class="cal-mode-tabs">' +
+      '  <button type="button" class="cal-mode-tab ' + (calMode === "calendar" ? "active" : "") + '" id="btnCalModeOverview">🗓️ 行程總覽（月／週／日）</button>' +
+      '  <button type="button" class="cal-mode-tab ' + (calMode === "slots_editor" ? "active" : "") + '" id="btnCalModeSlots">🎛️ 編輯客人空檔</button>' +
+      "</div>"
+    );
+  }
+
+  function bindCalModeTabs() {
+    const b1 = document.getElementById("btnCalModeOverview");
+    const b2 = document.getElementById("btnCalModeSlots");
+    if (b1) b1.addEventListener("click", function () {
+      if (calMode === "calendar") return;
+      calMode = "calendar";
+      loadCalendar();
+    });
+    if (b2) b2.addEventListener("click", function () {
+      if (calMode === "slots_editor") return;
+      calMode = "slots_editor";
+      loadSlotsEditor();
+    });
+  }
+
   async function loadCalendar() {
     subView = null;
     setNavActive("calendar");
+    if (calMode === "slots_editor") {
+      return loadSlotsEditor();
+    }
     renderLoading();
-    const range = calView === "week" ? getWeekRange(calAnchor) : { from: calAnchor, to: calAnchor };
+    let range;
+    if (calView === "month") {
+      const mg = getMonthGridRange(calAnchor);
+      range = { from: mg.from, to: mg.to };
+    } else if (calView === "week") {
+      range = getWeekRange(calAnchor);
+    } else {
+      range = { from: calAnchor, to: calAnchor };
+    }
     const res = await api.apiPost("staff_calendar", { from: range.from, to: range.to }, authCtx);
     if (!res || !res.ok) {
       if (res && res.error === "not_admin") return renderNotAdmin(res.message);
-      mainEl.innerHTML = '<div class="card"><p class="muted">' + api.escapeHtml(api.errorText(res && res.error, res && res.message)) + "</p></div>";
+      mainEl.innerHTML = renderCalModeTabsHtml() + '<div class="card"><p class="muted">' + api.escapeHtml(api.errorText(res && res.error, res && res.message)) + "</p></div>";
+      bindCalModeTabs();
       return;
     }
     renderCalendar(res);
@@ -2035,7 +2109,13 @@
     });
 
     let rangeTitle = "";
-    if (calView === "week") {
+    const monthMeta = calView === "month" ? getMonthGridRange(calAnchor) : null;
+    if (calView === "month") {
+      rangeTitle = monthMeta.title;
+      if (!calMonthSelectedDate || calMonthSelectedDate.slice(0, 7) !== monthMeta.ym) {
+        calMonthSelectedDate = todayIso.slice(0, 7) === monthMeta.ym ? todayIso : monthMeta.firstDay;
+      }
+    } else if (calView === "week") {
       rangeTitle = api.formatMmDdWeekday(from).label + "–" + api.formatMmDdWeekday(to).label;
     } else {
       const info = api.formatMmDdWeekday(calAnchor);
@@ -2043,6 +2123,7 @@
     }
 
     const html = [];
+    html.push(renderCalModeTabsHtml());
     html.push(
       '<div class="cal-toolbar">' +
       '  <div class="cal-toolbar-row">' +
@@ -2054,7 +2135,11 @@
       '    <div class="cal-range-title">' + api.escapeHtml(rangeTitle) + "</div>" +
       "  </div>" +
       '  <div class="cal-toolbar-row">' +
-      '    <button type="button" class="btn btn-outline btn-sm" id="btnCalToggleView">' + (calView === "week" ? "<strong>週</strong>／日" : "週／<strong>日</strong>") + "</button>" +
+      '    <div class="cal-seg" role="group" aria-label="行事曆檢視模式">' +
+      '      <button type="button" class="cal-seg-btn ' + (calView === "month" ? "active" : "") + '" data-cal-view="month">月</button>' +
+      '      <button type="button" class="cal-seg-btn ' + (calView === "week" ? "active" : "") + '" data-cal-view="week">週</button>' +
+      '      <button type="button" class="cal-seg-btn ' + (calView === "day" ? "active" : "") + '" data-cal-view="day">日</button>' +
+      "    </div>" +
       '    <button type="button" class="btn btn-secondary btn-sm" id="btnCalSources">⚙️ 日曆來源</button>' +
       "  </div>" +
       "</div>"
@@ -2090,7 +2175,83 @@
       return !calHidden.has(ev.sourceId);
     });
 
-    if (calView === "week") {
+    if (calView === "month") {
+      html.push('<div class="cal-month">');
+      html.push('<div class="cal-month-head"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>');
+      html.push('<div class="cal-month-grid">');
+      let curIso = monthMeta.from;
+      let guard = 0;
+      while (curIso <= monthMeta.to && guard < 42) {
+        guard++;
+        const inMonth = curIso.slice(0, 7) === monthMeta.ym;
+        const isToday = curIso === todayIso;
+        const isSel = curIso === calMonthSelectedDate;
+        const dayNum = parseInt(curIso.slice(8, 10), 10);
+        const cellEvents = visibleEvents.filter(function (ev) {
+          const endD = ev.endDate || ev.date;
+          return curIso >= ev.date && curIso <= endD;
+        });
+        cellEvents.sort(function (a, b) {
+          if (Boolean(a.allDay) !== Boolean(b.allDay)) return a.allDay ? -1 : 1;
+          return String(a.startTime || "").localeCompare(String(b.startTime || ""));
+        });
+        const cls = ["cal-month-cell"];
+        if (!inMonth) cls.push("other");
+        if (isToday) cls.push("today");
+        if (isSel) cls.push("selected");
+        html.push('<button type="button" class="' + cls.join(" ") + '" data-cal-month-day="' + api.escapeHtml(curIso) + '">');
+        html.push('  <span class="cal-month-num">' + dayNum + "</span>");
+        cellEvents.slice(0, 2).forEach(function (ev) {
+          const evColor = safeColor(ev.color || (sourceMap[ev.sourceId] && sourceMap[ev.sourceId].color));
+          const shortTitle = ev.kind === "booking" && ev.booking && ev.booking.petName
+            ? ((ev.startTime ? ev.startTime.slice(0, 5) + " " : "") + ev.booking.petName)
+            : ((ev.startTime && !ev.allDay ? ev.startTime.slice(0, 5) + " " : "") + (ev.title || ""));
+          html.push('<div class="cal-month-ev" style="border-left-color:' + api.escapeHtml(evColor) + ';">' + api.escapeHtml(shortTitle) + "</div>");
+        });
+        if (cellEvents.length > 2) {
+          html.push('<div class="cal-month-more">+' + (cellEvents.length - 2) + " 筆</div>");
+        }
+        html.push("</button>");
+        curIso = shiftIsoDate(curIso, 1);
+      }
+      html.push("</div></div>");
+
+      const selInfo = api.formatMmDdWeekday(calMonthSelectedDate);
+      const selEvents = visibleEvents.filter(function (ev) {
+        const endD = ev.endDate || ev.date;
+        return calMonthSelectedDate >= ev.date && calMonthSelectedDate <= endD;
+      });
+      selEvents.sort(function (a, b) {
+        if (Boolean(a.allDay) !== Boolean(b.allDay)) return a.allDay ? -1 : 1;
+        return String(a.startTime || "").localeCompare(String(b.startTime || ""));
+      });
+      html.push('<div class="cal-day">');
+      html.push(
+        '<div class="cal-day-header" style="flex-wrap:wrap;">' +
+        "  <span>" + api.escapeHtml(selInfo.label + "（" + selInfo.weekdayLabel + "）") + (calMonthSelectedDate === todayIso ? "・今天" : "") + "（" + selEvents.length + " 筆）</span>" +
+        '  <span style="display:flex;gap:6px;">' +
+        '    <button type="button" class="btn btn-outline btn-sm" id="btnMonthGoDay">時間軸 ›</button>' +
+        '    <button type="button" class="btn btn-secondary btn-sm" id="btnMonthEditSlots">🎛️ 空檔開關</button>' +
+        "  </span>" +
+        "</div>"
+      );
+      if (selEvents.length === 0) {
+        html.push('<div class="muted" style="padding:4px 2px;">這天沒有行程</div>');
+      } else {
+        selEvents.forEach(function (ev) {
+          const evColor = safeColor(ev.color || (sourceMap[ev.sourceId] && sourceMap[ev.sourceId].color));
+          const srcName = (sourceMap[ev.sourceId] && sourceMap[ev.sourceId].name) || "";
+          const timeLabel = ev.allDay ? "全天" : ((ev.startTime || "") + (ev.endTime ? ("–" + ev.endTime) : ""));
+          html.push(
+            '<button type="button" class="cal-event" style="border-left-color:' + api.escapeHtml(evColor) + ';" data-cal-ev="' + api.escapeHtml(ev.id) + '">' +
+            '  <div class="cal-event-title">' + api.escapeHtml((timeLabel ? timeLabel + " " : "") + (ev.title || "(無標題)")) + "</div>" +
+            (srcName ? '  <div class="cal-event-sub">' + api.escapeHtml(srcName) + "</div>" : "") +
+            "</button>"
+          );
+        });
+      }
+      html.push("</div>");
+    } else if (calView === "week") {
       for (let d = 0; d < 7; d++) {
         const dayIso = shiftIsoDate(from, d);
         const info = api.formatMmDdWeekday(dayIso);
@@ -2199,24 +2360,54 @@
     }
 
     mainEl.innerHTML = html.join("");
+    bindCalModeTabs();
 
     document.getElementById("btnCalPrev").addEventListener("click", function () {
-      calAnchor = shiftIsoDate(calAnchor, calView === "week" ? -7 : -1);
+      calAnchor = calView === "month" ? shiftIsoMonth(calAnchor, -1) : shiftIsoDate(calAnchor, calView === "week" ? -7 : -1);
       loadCalendar();
     });
     document.getElementById("btnCalToday").addEventListener("click", function () {
       calAnchor = api.todayIsoTaipei(0);
+      calMonthSelectedDate = calAnchor;
       loadCalendar();
     });
     document.getElementById("btnCalNext").addEventListener("click", function () {
-      calAnchor = shiftIsoDate(calAnchor, calView === "week" ? 7 : 1);
+      calAnchor = calView === "month" ? shiftIsoMonth(calAnchor, 1) : shiftIsoDate(calAnchor, calView === "week" ? 7 : 1);
       loadCalendar();
     });
-    document.getElementById("btnCalToggleView").addEventListener("click", function () {
-      calView = calView === "week" ? "day" : "week";
-      loadCalendar();
+    mainEl.querySelectorAll("[data-cal-view]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const nextView = btn.getAttribute("data-cal-view");
+        if (nextView && nextView !== calView) {
+          calView = nextView;
+          loadCalendar();
+        }
+      });
     });
     document.getElementById("btnCalSources").addEventListener("click", openCalendarSources);
+
+    mainEl.querySelectorAll("[data-cal-month-day]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        calMonthSelectedDate = btn.getAttribute("data-cal-month-day");
+        renderCalendar(data);
+      });
+    });
+    const goDayBtn = document.getElementById("btnMonthGoDay");
+    if (goDayBtn) {
+      goDayBtn.addEventListener("click", function () {
+        calAnchor = calMonthSelectedDate;
+        calView = "day";
+        loadCalendar();
+      });
+    }
+    const goEditSlotsBtn = document.getElementById("btnMonthEditSlots");
+    if (goEditSlotsBtn) {
+      goEditSlotsBtn.addEventListener("click", function () {
+        calMode = "slots_editor";
+        slotsEditorDate = calMonthSelectedDate;
+        loadSlotsEditor();
+      });
+    }
 
     mainEl.querySelectorAll("[data-cal-src]").forEach(function (btn) {
       btn.addEventListener("click", function () {
@@ -2241,6 +2432,311 @@
         }
       });
     });
+  }
+
+  // ---------- 店家手動編輯客人空檔（與客人查空檔同介面＋直接編輯） ----------
+  async function loadSlotsEditor() {
+    subView = null;
+    setNavActive("calendar");
+    calMode = "slots_editor";
+    renderLoading();
+    const pair = await Promise.all([
+      api.apiGetSlots({ fresh: true }),
+      api.apiPost("staff_booking_settings", { op: "get" }, authCtx)
+    ]);
+    const slotsRes = pair[0];
+    const bsRes = pair[1];
+    if (bsRes && bsRes.error === "not_admin") return renderNotAdmin(bsRes.message);
+    if (!slotsRes || !slotsRes.ok) {
+      mainEl.innerHTML = renderCalModeTabsHtml() + '<div class="card"><p class="muted">' + api.escapeHtml((slotsRes && slotsRes.message) || "無法讀取空檔資料") + '</p><button type="button" class="btn btn-primary btn-sm" id="btnSlotsRetry">重新讀取</button></div>';
+      bindCalModeTabs();
+      const rb = document.getElementById("btnSlotsRetry");
+      if (rb) rb.addEventListener("click", loadSlotsEditor);
+      return;
+    }
+    slotsEditorData = slotsRes;
+    slotsEditorRules = (bsRes && bsRes.ok && bsRes.settings && bsRes.settings.daySlotRules) || {};
+    renderSlotsEditor();
+  }
+
+  function editorPetRuleBadge(rule) {
+    if (rule === "dog_only") return '<span class="pill" style="white-space:nowrap;background:#DBEAFE;color:#1E40AF;border:1px solid #93C5FD;">🐶 僅限狗</span>';
+    if (rule === "cat_only") return '<span class="pill" style="white-space:nowrap;background:#FCE7F3;color:#9D174D;border:1px solid #F9A8D4;">🐱 僅限貓</span>';
+    return '<span class="pill" style="white-space:nowrap;background:#F3F4F6;color:#4B5563;border:1px solid #E5E7EB;">🐾 貓狗都可以</span>';
+  }
+
+  function editorSlotPetNote(rule) {
+    if (rule === "dog_only") return '<span style="font-size:11.5px;font-weight:700;color:#1E40AF;white-space:nowrap;">🐶 僅限狗</span>';
+    if (rule === "cat_only") return '<span style="font-size:11.5px;font-weight:700;color:#9D174D;white-space:nowrap;">🐱 僅限貓</span>';
+    return '<span style="font-size:11.5px;font-weight:600;color:#6B7280;white-space:nowrap;">🐾 貓狗都可以</span>';
+  }
+
+  async function saveEditorRule(params, toastMsg) {
+    const res = await api.apiPost("staff_update_day_rule", params, authCtx);
+    if (!res || !res.ok) {
+      api.showToast(api.errorText(res && res.error, res && res.message));
+      return false;
+    }
+    if (res.daySlotRules) slotsEditorRules = res.daySlotRules;
+    api.showToast(toastMsg || "✅ 已更新客人空檔");
+    const freshSlots = await api.apiGetSlots({ fresh: true });
+    if (freshSlots && freshSlots.ok) slotsEditorData = freshSlots;
+    renderSlotsEditor();
+    return true;
+  }
+
+  function openSlotRuleModal(dayObj, slotObj) {
+    const dateStr = dayObj.date;
+    const timeStr = slotObj.time;
+    const sKey = dateStr + "_" + timeStr;
+    const sRule = slotsEditorRules[sKey] || {};
+    const dRule = slotsEditorRules[dateStr] || {};
+    const isExtra = Array.isArray(dRule.extraSlots) && dRule.extraSlots.indexOf(timeStr) !== -1;
+    const hasManual = Boolean(sRule.closed || sRule.full || sRule.open || sRule.petRule !== undefined);
+    const effRule = slotObj.petRule !== undefined ? slotObj.petRule : dayObj.petRule;
+    const statusLabel = slotObj.status === "available" ? "可預約" : (slotObj.status === "full" ? "已滿" : "不開放");
+    const petLabel = effRule === "dog_only" ? "🐶 僅限狗" : (effRule === "cat_only" ? "🐱 僅限貓" : "🐾 貓狗皆可");
+    const manualHint = sRule.closed ? "（手動關閉）" : (sRule.full ? "（手動設為已滿）" : (sRule.open ? "（手動開放）" : "（依行事曆自動）"));
+
+    openSheetModal("編輯空檔｜" + dayObj.label + "（週" + dayObj.weekdayLabel + "）" + timeStr, function (bodyEl, closeFn) {
+      bodyEl.innerHTML =
+        '<div class="notice-banner" style="margin-bottom:12px;">' +
+        '  目前客人看到：<strong>' + statusLabel + "</strong>・" + petLabel + " " + manualHint +
+        "</div>" +
+        '<div style="display:flex;flex-direction:column;gap:8px;">' +
+        '  <button type="button" class="btn btn-green" data-ed-act="open_both">✅ 開放預約（貓狗皆可）</button>' +
+        '  <button type="button" class="btn btn-outline" data-ed-act="open_dog">🐶 開放預約（僅限狗）</button>' +
+        '  <button type="button" class="btn btn-outline" data-ed-act="open_cat">🐱 開放預約（僅限貓）</button>' +
+        '  <button type="button" class="btn btn-secondary" data-ed-act="full">🚫 標記為「已滿」</button>' +
+        '  <button type="button" class="btn btn-danger" data-ed-act="closed">🔒 手動關閉（不開放）</button>' +
+        (hasManual ? '  <button type="button" class="btn btn-outline" data-ed-act="auto">🔄 恢復系統自動（依行事曆）</button>' : "") +
+        (isExtra ? '  <button type="button" class="btn btn-danger" data-ed-act="remove_extra">🗑️ 移除此加開時段</button>' : "") +
+        "</div>";
+
+      bodyEl.querySelectorAll("[data-ed-act]").forEach(function (btn) {
+        btn.addEventListener("click", async function () {
+          const act = btn.getAttribute("data-ed-act");
+          bodyEl.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+          let payload = { date: dateStr, time: timeStr };
+          let msg = "✅ 已更新 " + dayObj.label + " " + timeStr;
+          if (act === "open_both") {
+            payload.mode = "open"; payload.petRule = "";
+            msg = "✅ " + dayObj.label + " " + timeStr + " 已開放（貓狗皆可）";
+          } else if (act === "open_dog") {
+            payload.mode = "open"; payload.petRule = "dog_only";
+            msg = "✅ " + dayObj.label + " " + timeStr + " 設為「僅限狗」";
+          } else if (act === "open_cat") {
+            payload.mode = "open"; payload.petRule = "cat_only";
+            msg = "✅ " + dayObj.label + " " + timeStr + " 設為「僅限貓」";
+          } else if (act === "full") {
+            payload.mode = "full";
+            msg = "🚫 " + dayObj.label + " " + timeStr + " 已設為「已滿」";
+          } else if (act === "closed") {
+            payload.mode = "closed";
+            msg = "🔒 " + dayObj.label + " " + timeStr + " 已手動關閉";
+          } else if (act === "auto") {
+            payload.mode = "auto";
+            msg = "🔄 " + dayObj.label + " " + timeStr + " 已恢復系統自動";
+          } else if (act === "remove_extra") {
+            payload.mode = "remove_extra_slot";
+            msg = "🗑️ 已移除加開時段 " + timeStr;
+          }
+          closeFn();
+          await saveEditorRule(payload, msg);
+        });
+      });
+    });
+  }
+
+  function renderSlotsEditor() {
+    const data = slotsEditorData || {};
+    const days = data.days || [];
+    if (!days.length) {
+      mainEl.innerHTML = renderCalModeTabsHtml() + '<div class="card"><p class="muted">目前沒有開放日期</p></div>';
+      bindCalModeTabs();
+      return;
+    }
+    if (!slotsEditorDate || !days.some(function (d) { return d.date === slotsEditorDate; })) {
+      slotsEditorDate = days[0].date;
+    }
+    const activeDay = days.find(function (d) { return d.date === slotsEditorDate; }) || days[0];
+    const dayRule = slotsEditorRules[activeDay.date] || {};
+    const hasDayManual = Boolean(dayRule.closed || dayRule.open || dayRule.petRule);
+
+    const html = [];
+    html.push(renderCalModeTabsHtml());
+    html.push(
+      '<div class="notice-banner" style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:13px;">' +
+      '  <span>與客人「查空檔」同介面，點日期或時段格子就能直接編輯開關。</span>' +
+      '  <button type="button" class="btn btn-outline btn-sm" id="btnEdRefresh" style="flex-shrink:0;">重整</button>' +
+      "</div>"
+    );
+
+    html.push('<div class="date-strip" id="edDateStrip">');
+    days.forEach(function (d) {
+      const cls = ["date-pill"];
+      if (d.date === activeDay.date) cls.push("active");
+      if (d.closed) cls.push("closed");
+      const dotClass = d.closed || !d.hasAvailable ? "dot-indicator dot-closed" : "dot-indicator dot-avail";
+      const ruleShort = d.petRule === "dog_only" ? "🐶限狗" : (d.petRule === "cat_only" ? "🐱限貓" : "");
+      const hasAnyRule = Boolean(slotsEditorRules[d.date] && (slotsEditorRules[d.date].closed || slotsEditorRules[d.date].open || slotsEditorRules[d.date].petRule || (slotsEditorRules[d.date].extraSlots && slotsEditorRules[d.date].extraSlots.length)));
+      const subText = (d.closed ? (d.closedReason || "公休") : (ruleShort || ("(" + d.weekdayLabel + ")"))) + (hasAnyRule ? "✎" : "");
+      html.push(
+        '<button type="button" class="' + cls.join(" ") + '" data-ed-date="' + api.escapeHtml(d.date) + '">' +
+        '  <span class="date-md">' + api.escapeHtml(d.label) + "</span>" +
+        '  <span class="date-wd">' + api.escapeHtml(subText) + "</span>" +
+        '  <span class="' + dotClass + '"></span>' +
+        "</button>"
+      );
+    });
+    html.push("</div>");
+
+    html.push('<div class="card">');
+    html.push(
+      '<h2 class="card-title">' +
+      "  <span>📅 " + api.escapeHtml(activeDay.label) + "（週" + api.escapeHtml(activeDay.weekdayLabel) + "）</span>" +
+      '  <span style="display:flex;gap:6px;align-items:center;">' + editorPetRuleBadge(activeDay.petRule) +
+      (activeDay.closed ? '  <span class="pill">公休中</span>' : "") + "</span>" +
+      "</h2>"
+    );
+
+    const isBothSelected = !activeDay.closed && !activeDay.petRule;
+    const isDogSelected = !activeDay.closed && activeDay.petRule === "dog_only";
+    const isCatSelected = !activeDay.closed && activeDay.petRule === "cat_only";
+    const isClosedSelected = Boolean(activeDay.closed);
+
+    html.push(
+      '<div style="margin-bottom:12px;">' +
+      '  <div class="field-hint" style="margin:0 0 6px;">整天快速開關（對這天所有格子生效）：</div>' +
+      '  <div class="chips-grid">' +
+      '    <button type="button" class="chip chip-sm ' + (isBothSelected ? "selected" : "") + '" data-ed-day="open_both">🐾 開放・貓狗皆可</button>' +
+      '    <button type="button" class="chip chip-sm ' + (isDogSelected ? "selected" : "") + '" data-ed-day="dog_only">🐶 整天僅限狗</button>' +
+      '    <button type="button" class="chip chip-sm ' + (isCatSelected ? "selected" : "") + '" data-ed-day="cat_only">🐱 整天僅限貓</button>' +
+      '    <button type="button" class="chip chip-sm ' + (isClosedSelected ? "selected" : "") + '" data-ed-day="closed">🛌 整天公休</button>' +
+      (hasDayManual ? '<button type="button" class="chip chip-sm" data-ed-day="auto">🔄 恢復週設定</button>' : "") +
+      "  </div>" +
+      "</div>"
+    );
+
+    if (activeDay.closed) {
+      html.push(
+        '<div style="text-align:center;padding:18px 8px;background:var(--surface-soft);border-radius:12px;">' +
+        '  <div style="font-size:32px;margin-bottom:6px;">🛌</div>' +
+        '  <div style="font-weight:700;margin-bottom:4px;">這天目前對客人顯示為「' + api.escapeHtml(activeDay.closedReason || "公休") + "」</div>" +
+        '  <div class="muted" style="margin-bottom:12px;">想臨時接單的話，點上方或下方按鈕即可立即開放！</div>' +
+        '  <button type="button" class="btn btn-green btn-sm" id="btnEdForceOpenDay">✅ 臨時開放這天接單</button>' +
+        "</div>"
+      );
+    } else if (!activeDay.slots || activeDay.slots.length === 0) {
+      html.push('<p class="muted" style="text-align:center;padding:16px 0;">這天沒有時段，可點下方加開臨時時段</p>');
+    } else {
+      html.push('<div class="field-hint" style="margin:0 0 8px;">點擊任一時段卡片即可單格開關／設已滿／限狗限貓：</div>');
+      html.push('<div class="slots-grid">');
+      activeDay.slots.forEach(function (slot) {
+        const sKey = activeDay.date + "_" + slot.time;
+        const sRule = slotsEditorRules[sKey] || {};
+        const isManual = Boolean(sRule.closed || sRule.full || sRule.open || sRule.petRule !== undefined);
+        const slotRule = slot.petRule !== undefined ? slot.petRule : activeDay.petRule;
+        const cardCls = slot.status === "available" ? "slot-available" : (slot.status === "full" ? "slot-full" : "slot-unavailable");
+        const statusText = slot.status === "available" ? "可選 ✎" : (slot.status === "full" ? "已滿 ✎" : "不開放 ✎");
+        html.push(
+          '<button type="button" class="slot-card ' + cardCls + (isManual ? " is-manual" : "") + '" data-ed-slot="' + api.escapeHtml(slot.time) + '">' +
+          '  <span style="display:flex;flex-direction:column;align-items:flex-start;gap:2px;">' +
+          '    <span class="slot-time">' + api.escapeHtml(slot.time) + "</span>" +
+          (slot.status === "available" ? ("    " + editorSlotPetNote(slotRule)) : (isManual ? '<span class="slot-edit-tag">手動設定</span>' : "")) +
+          "  </span>" +
+          '  <span class="slot-badge" style="white-space:nowrap;flex-shrink:0;">' + statusText + "</span>" +
+          "</button>"
+        );
+      });
+      html.push("</div>");
+    }
+
+    html.push(
+      '<div class="btn-row" style="margin-top:12px;">' +
+      '  <button type="button" class="btn btn-outline btn-sm" id="btnEdAddExtra">＋ 加開臨時時段</button>' +
+      '  <button type="button" class="btn btn-secondary btn-sm" id="btnEdGoWeeklySettings">⚙️ 每週公休／營業時間</button>' +
+      "</div>"
+    );
+    html.push("</div>");
+    mainEl.innerHTML = html.join("");
+    bindCalModeTabs();
+
+    const refBtn = document.getElementById("btnEdRefresh");
+    if (refBtn) refBtn.addEventListener("click", loadSlotsEditor);
+
+    const strip = document.getElementById("edDateStrip");
+    if (strip) {
+      strip.querySelectorAll("[data-ed-date]").forEach(function (btn) {
+        btn.addEventListener("click", function () {
+          slotsEditorDate = btn.getAttribute("data-ed-date");
+          renderSlotsEditor();
+        });
+      });
+      const activePill = strip.querySelector(".date-pill.active");
+      if (activePill && typeof activePill.scrollIntoView === "function") {
+        activePill.scrollIntoView({ inline: "center", block: "nearest" });
+      }
+    }
+
+    mainEl.querySelectorAll("[data-ed-day]").forEach(function (btn) {
+      btn.addEventListener("click", async function () {
+        const act = btn.getAttribute("data-ed-day");
+        mainEl.querySelectorAll("[data-ed-day]").forEach(function (b) { b.disabled = true; });
+        let payload = { date: activeDay.date, time: "" };
+        let msg = "";
+        if (act === "open_both") {
+          payload.mode = "open"; payload.petRule = "";
+          msg = "✅ " + activeDay.label + " 已設為「開放・貓狗皆可」";
+        } else if (act === "dog_only") {
+          payload.mode = "open"; payload.petRule = "dog_only";
+          msg = "🐶 " + activeDay.label + " 已設為「整天僅限狗」";
+        } else if (act === "cat_only") {
+          payload.mode = "open"; payload.petRule = "cat_only";
+          msg = "🐱 " + activeDay.label + " 已設為「整天僅限貓」";
+        } else if (act === "closed") {
+          payload.mode = "closed";
+          msg = "🛌 " + activeDay.label + " 已設為「整天公休」";
+        } else if (act === "auto") {
+          payload.mode = "auto";
+          msg = "🔄 " + activeDay.label + " 已恢復每週營業設定";
+        }
+        await saveEditorRule(payload, msg);
+      });
+    });
+
+    const forceOpenBtn = document.getElementById("btnEdForceOpenDay");
+    if (forceOpenBtn) {
+      forceOpenBtn.addEventListener("click", async function () {
+        forceOpenBtn.disabled = true;
+        await saveEditorRule({ date: activeDay.date, time: "", mode: "open", petRule: "" }, "✅ " + activeDay.label + " 已臨時開放接單");
+      });
+    }
+
+    mainEl.querySelectorAll("[data-ed-slot]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const tm = btn.getAttribute("data-ed-slot");
+        const slotObj = (activeDay.slots || []).find(function (s) { return s.time === tm; });
+        if (slotObj) openSlotRuleModal(activeDay, slotObj);
+      });
+    });
+
+    document.getElementById("btnEdAddExtra").addEventListener("click", async function () {
+      const hm = await promptSheet(
+        "加開臨時時段｜" + activeDay.label,
+        "請輸入要加開的時段（24 小時制 HH:mm，例如 09:00 或 20:00）：",
+        { placeholder: "例如 20:00", defaultValue: "20:00", confirmText: "加開時段", confirmClass: "btn-green" }
+      );
+      if (!hm) return;
+      const cleanHm = hm.trim().replace("：", ":");
+      if (!/^\d{1,2}:\d{2}$/.test(cleanHm)) {
+        return api.showToast("時間格式請填 HH:mm（例如 20:00）");
+      }
+      const normHm = cleanHm.split(":")[0].padStart(2, "0") + ":" + cleanHm.split(":")[1];
+      await saveEditorRule({ date: activeDay.date, time: normHm, mode: "add_extra_slot" }, "✅ 已加開 " + activeDay.label + " " + normHm);
+    });
+
+    document.getElementById("btnEdGoWeeklySettings").addEventListener("click", openBookingSettings);
   }
 
   async function openCalendarSources() {
@@ -2875,7 +3371,8 @@
   // ---------- 網址 ?tab= 直接進指定分頁（店家圖文選單用） ----------
   const TAB_LOADERS = {
     today: loadToday,
-    calendar: loadCalendar,
+    calendar: function () { calMode = "calendar"; loadCalendar(); },
+    slots_editor: function () { calMode = "slots_editor"; loadSlotsEditor(); },
     bookings: loadBookings,
     search: loadSearch,
     pending: loadPending,

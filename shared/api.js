@@ -212,8 +212,8 @@
 
   function handleMockGetSlots() {
     const st = getMockState();
-    st.mockDayRules = st.mockDayRules || {};
-    st.mockSlotRules = st.mockSlotRules || {};
+    st.mockDaySlotRules = st.mockDaySlotRules || {};
+    const rules = st.mockDaySlotRules;
     const days = [];
     const weekdayNames = ["日", "一", "二", "三", "四", "五", "六"];
     for (let d = 0; d < 30; d++) {
@@ -221,20 +221,31 @@
       const ms = Date.parse(iso + "T00:00:00+08:00") + 8 * 3600000;
       const wd = new Date(ms).getUTCDay();
       const info = formatMmDdWeekday(iso);
-      const customRule = st.mockDayRules[iso];
-      const petRule = customRule !== undefined ? customRule : (wd === 3 ? "dog_only" : (d === 5 ? "cat_only" : ""));
-      if (wd === 1 || petRule === "closed") {
+      const dRule = rules[iso] || {};
+      const petRule = dRule.petRule !== undefined ? dRule.petRule : (wd === 3 ? "dog_only" : (d === 5 ? "cat_only" : ""));
+      if (dRule.closed || (!dRule.open && wd === 1)) {
         days.push({ date: iso, label: info.label, weekday: wd, weekdayLabel: weekdayNames[wd], closed: true, closedReason: "公休", petRule: "", hasAvailable: false, slots: [] });
         continue;
       }
-      const rawTimes = ["10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"];
-      const slots = rawTimes.map(function (t, idx) {
-        const sKey = iso + "_" + t;
-        const sRule = st.mockSlotRules[sKey];
-        if (sRule === "closed") return { time: t, status: "unavailable" };
-        if (d === 0 && idx < 3) return { time: t, status: "unavailable" };
-        if (d === 1 && (t === "14:00" || t === "15:00")) return { time: t, status: "full" };
-        return { time: t, status: "available", petRule: sRule !== undefined ? sRule : undefined };
+      const baseTimes = ["10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"];
+      if (Array.isArray(dRule.extraSlots)) {
+        dRule.extraSlots.forEach(function (t) {
+          if (baseTimes.indexOf(t) === -1) baseTimes.push(t);
+        });
+      }
+      baseTimes.sort();
+      const slots = baseTimes.map(function (t, idx) {
+        const sRule = rules[iso + "_" + t] || {};
+        let status;
+        if (sRule.closed) status = "unavailable";
+        else if (sRule.full) status = "full";
+        else if (sRule.open) status = "available";
+        else if (d === 0 && idx < 3) status = "unavailable";
+        else if (d === 1 && (t === "14:00" || t === "15:00")) status = "full";
+        else status = "available";
+        const obj = { time: t, status: status };
+        if (sRule.petRule !== undefined) obj.petRule = sRule.petRule;
+        return obj;
       });
       days.push({
         date: iso,
@@ -269,9 +280,24 @@
     if (action === "submit_form") {
       const n = st.profile.records.length + 1;
       const recId = "G-" + String(n).padStart(4, "0");
+      const petsIn = Array.isArray(params.pets) && params.pets.length ? params.pets : (params.pet ? [params.pet] : []);
+      const petIds = petsIn.map(function (p, idx) {
+        if (p && p.petId) return p.petId;
+        const newId = "P-" + String(st.profile.pets.length + idx + 1).padStart(4, "0");
+        if (p && p.name) {
+          st.profile.pets.push({
+            petId: newId, name: p.name, species: p.species || "犬", breed: p.breed || "",
+            size: p.size || "小型", weight: p.weight || "", age: p.age || "", status: "使用中"
+          });
+        }
+        return newId;
+      });
+      const petNames = petsIn.map(function (p) { return (p && p.name) || ""; }).filter(Boolean).join("、");
       return Promise.resolve({
         ok: true,
-        petId: (params.pet && params.pet.petId) || "P-0001",
+        petId: petIds[0] || "P-0001",
+        petIds: petIds,
+        petNames: petNames,
         recordId: recId,
         customerSheetId: "C-20261123-00" + n,
         pdfGenerated: true,
@@ -555,14 +581,45 @@
       return Promise.resolve({ ok: true, message: "已送出家庭綁定申請，店家確認後即可共用毛孩資料！" });
     }
     if (action === "staff_update_day_rule") {
-      if (params.time) {
-        st.mockSlotRules = st.mockSlotRules || {};
-        st.mockSlotRules[params.date + "_" + params.time] = params.petRule || "";
+      st.mockDaySlotRules = st.mockDaySlotRules || {};
+      const rules = st.mockDaySlotRules;
+      const dateStr = String(params.date || "").trim();
+      const timeStr = String(params.time || "").trim();
+      const key = timeStr ? (dateStr + "_" + timeStr) : dateStr;
+      const mode = String(params.mode || "").trim();
+      const petRule = String(params.petRule || "").trim();
+      const prevExtra = !timeStr && rules[key] && Array.isArray(rules[key].extraSlots) ? rules[key].extraSlots.slice() : null;
+      if (mode === "add_extra_slot") {
+        rules[dateStr] = Object.assign({}, rules[dateStr] || {});
+        const list = Array.isArray(rules[dateStr].extraSlots) ? rules[dateStr].extraSlots.slice() : [];
+        if (list.indexOf(timeStr) === -1) list.push(timeStr);
+        list.sort();
+        rules[dateStr].extraSlots = list;
+        if (rules[dateStr].closed) { delete rules[dateStr].closed; rules[dateStr].open = true; }
+        rules[dateStr + "_" + timeStr] = { open: true, petRule: petRule || "" };
+      } else if (mode === "remove_extra_slot") {
+        if (rules[dateStr] && Array.isArray(rules[dateStr].extraSlots)) {
+          rules[dateStr].extraSlots = rules[dateStr].extraSlots.filter(function (x) { return x !== timeStr; });
+          if (!rules[dateStr].extraSlots.length) delete rules[dateStr].extraSlots;
+          if (!Object.keys(rules[dateStr]).length) delete rules[dateStr];
+        }
+        delete rules[dateStr + "_" + timeStr];
+      } else if (mode === "auto") {
+        if (prevExtra && prevExtra.length) rules[key] = { extraSlots: prevExtra };
+        else delete rules[key];
+      } else if (mode === "open") {
+        rules[key] = Object.assign(prevExtra ? { extraSlots: prevExtra } : {}, { open: true, petRule: petRule || "" });
+      } else if (mode === "full") {
+        rules[key] = { full: true };
+      } else if (mode === "closed" || petRule === "closed") {
+        rules[key] = Object.assign(prevExtra ? { extraSlots: prevExtra } : {}, { closed: true, reason: "公休" });
+      } else if (!petRule) {
+        if (prevExtra && prevExtra.length) rules[key] = { extraSlots: prevExtra };
+        else delete rules[key];
       } else {
-        st.mockDayRules = st.mockDayRules || {};
-        st.mockDayRules[params.date] = params.petRule || "";
+        rules[key] = Object.assign(prevExtra ? { extraSlots: prevExtra } : {}, { petRule: petRule });
       }
-      return Promise.resolve({ ok: true, date: params.date, time: params.time || "", petRule: params.petRule || "" });
+      return Promise.resolve({ ok: true, date: dateStr, time: timeStr, petRule: petRule, mode: mode, daySlotRules: rules });
     }
     if (action === "staff_family_list") {
       return Promise.resolve({
@@ -811,12 +868,13 @@
       }
       if (params.op === "save") {
         const inp = params.settings || {};
-        st.mockBookingSettings = {
-          deposit: Number(inp.deposit) || 0, deadlineHours: Number(inp.deadlineHours) || 24, bankAccount: String(inp.bankAccount || ""),
-          needShopConfirm: Boolean(inp.needShopConfirm), notifyStaff: Boolean(inp.notifyStaff)
-        };
+        st.mockBookingSettings = Object.assign({}, st.mockBookingSettings, inp);
       }
-      return { ok: true, settings: st.mockBookingSettings, missingKeys: [] };
+      return {
+        ok: true,
+        settings: Object.assign({}, st.mockBookingSettings, { daySlotRules: st.mockDaySlotRules || {} }),
+        missingKeys: []
+      };
     }
     if (action === "staff_calendar_sources") {
       if (!st.mockCalendarSources) {
@@ -1081,7 +1139,7 @@
     }
   }
 
-  async function apiGetSlots() {
+  async function apiGetSlots(opts) {
     if (isMockMode()) {
       return handleMockGetSlots();
     }
@@ -1094,7 +1152,7 @@
       };
     }
     try {
-      const url = apiUrl + (apiUrl.indexOf("?") !== -1 ? "&" : "?") + "action=slots";
+      const url = apiUrl + (apiUrl.indexOf("?") !== -1 ? "&" : "?") + "action=slots" + (opts && opts.fresh ? "&fresh=1" : "");
       // ngrok 免費網址對瀏覽器的 GET 會先回一頁警告（HTML、沒有 CORS 標頭），導致 fetch 失敗；加這個標頭可以跳過。
       const resp = await fetchWithTimeout(url, { method: "GET", redirect: "follow", headers: { "ngrok-skip-browser-warning": "1" } }, GET_TIMEOUT_MS);
       if (!resp.ok) {
