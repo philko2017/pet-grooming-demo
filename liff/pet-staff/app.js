@@ -372,7 +372,7 @@
     if (!res || !res.ok) {
       if (res && res.error === "not_admin") return renderNotAdmin(res.message);
       mainEl.innerHTML =
-        '<button type="button" class="btn btn-secondary btn-sm" id="btnBsBackErr" style="margin-bottom:10px;">‹ 返回新預約</button>' +
+        '<button type="button" class="btn btn-secondary btn-sm" id="btnBsBackErr" style="margin-bottom:10px;">‹ 返回許願單</button>' +
         '<div class="card"><p class="muted">' + api.escapeHtml(api.errorText(res && res.error, res && res.message)) + "</p></div>";
       document.getElementById("btnBsBackErr").addEventListener("click", function () { loadBookings(); });
       return;
@@ -407,6 +407,17 @@
       }
       return out;
     };
+    const cloneWd = function (src, bh) {
+      const out = {};
+      for (let d = 0; d <= 6; d++) {
+        const k = String(d);
+        if (!bh[k] || !bh[k].length) out[k] = "closed";
+        else if (src && src[k] === "booked") out[k] = "booked";
+        else out[k] = "open";
+      }
+      return out;
+    };
+    const initBh = cloneBh(cur.businessHours);
     const form = {
       deposit: "0",
       deadlineHours: String(cur.deadlineHours || 24),
@@ -417,7 +428,8 @@
       capacity: String(cur.capacity || 2),
       daysAhead: String(cur.daysAhead || 30),
       minNoticeHours: String(cur.minNoticeHours === undefined ? 2 : cur.minNoticeHours),
-      businessHours: cloneBh(cur.businessHours),
+      businessHours: initBh,
+      weeklyDefaults: cloneWd(cur.weeklyDefaults, initBh),
       serviceCatalog: Array.isArray(cur.serviceCatalog) && cur.serviceCatalog.length
         ? cur.serviceCatalog.map(function (s) { return { name: String(s.name || ""), price: String(s.price || "") }; })
         : defaultServices.map(function (s) { return Object.assign({}, s); }),
@@ -460,6 +472,7 @@
       '    <button type="button" class="chip chip-sm" data-day-rule="">貓狗皆可</button>' +
       '    <button type="button" class="chip chip-sm" data-day-rule="dog_only">🐶 僅限狗</button>' +
       '    <button type="button" class="chip chip-sm" data-day-rule="cat_only">🐱 僅限貓</button>' +
+      '    <button type="button" class="chip chip-sm" data-day-rule="full">🚫 設為滿約</button>' +
       '    <button type="button" class="chip chip-sm" data-day-rule="closed">🛌 關閉公休</button>' +
       "  </div>" +
       "</div>" +
@@ -570,9 +583,11 @@
     const renderBhList = function () {
       bhListEl.innerHTML = dayOrder.map(function (d) {
         const wins = form.businessHours[d.k] || [];
-        const isOpen = wins.length > 0;
+        const mode = form.weeklyDefaults[d.k] || (wins.length > 0 ? "open" : "closed");
+        const isClosed = mode === "closed";
+        const isBooked = mode === "booked";
         let winHtml = "";
-        if (isOpen) {
+        if (!isClosed) {
           winHtml = wins.map(function (w, idx) {
             return (
               '<div data-bh-win="' + idx + '" style="display:flex;align-items:center;gap:6px;margin-top:6px;">' +
@@ -588,25 +603,42 @@
             );
           }).join("");
         }
+        const cardBg = isBooked ? "#FFFBEB" : (isClosed ? "#F8F6F2" : "#FFF");
+        const cardBorder = isBooked ? "#FCD34D" : "var(--border)";
         return (
-          '<div data-bh-day="' + d.k + '" style="border:1px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px;background:' + (isOpen ? "#FFF" : "#F8F6F2") + ';">' +
-          '  <div style="display:flex;justify-content:space-between;align-items:center;">' +
+          '<div data-bh-day="' + d.k + '" style="border:1px solid ' + cardBorder + ';border-radius:10px;padding:10px;margin-bottom:8px;background:' + cardBg + ';">' +
+          '  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">' +
           '    <strong>' + d.label + "</strong>" +
-          '    <button type="button" class="chip chip-sm ' + (isOpen ? "selected" : "") + '" data-bh-toggle="' + d.k + '">' + (isOpen ? "營業中" : "公休") + "</button>" +
+          '    <div style="display:flex;gap:4px;">' +
+          '      <button type="button" class="chip chip-sm ' + (mode === "open" ? "selected" : "") + '" data-bh-mode="' + d.k + ':open">營業</button>' +
+          '      <button type="button" class="chip chip-sm ' + (mode === "booked" ? "selected" : "") + '" data-bh-mode="' + d.k + ':booked">已預約</button>' +
+          '      <button type="button" class="chip chip-sm ' + (mode === "closed" ? "selected" : "") + '" data-bh-mode="' + d.k + ':closed">公休</button>' +
+          "    </div>" +
           "  </div>" +
+          (isBooked ? '<div class="field-hint" style="margin:6px 0 0;color:#92400E;">預設整天顯示已滿，可再到「編輯客人空檔」個別打開釋出時段</div>' : "") +
           winHtml +
           "</div>"
         );
       }).join("");
 
-      bhListEl.querySelectorAll("[data-bh-toggle]").forEach(function (btn) {
+      bhListEl.querySelectorAll("[data-bh-mode]").forEach(function (btn) {
         btn.addEventListener("click", function () {
           captureBhInputs();
-          const k = btn.getAttribute("data-bh-toggle");
-          if (form.businessHours[k] && form.businessHours[k].length) {
+          const parts = btn.getAttribute("data-bh-mode").split(":");
+          const k = parts[0];
+          const nextMode = parts[1];
+          form.weeklyDefaults[k] = nextMode;
+          if (nextMode === "closed") {
             form.businessHours[k] = [];
-          } else {
-            form.businessHours[k] = [["10:00", "12:30"], ["13:30", "19:00"]];
+          } else if (!form.businessHours[k] || !form.businessHours[k].length) {
+            let tmpl = null;
+            for (let i = 0; i < dayOrder.length; i++) {
+              const w = form.businessHours[dayOrder[i].k];
+              if (w && w.length) { tmpl = w; break; }
+            }
+            form.businessHours[k] = tmpl
+              ? tmpl.map(function (w) { return [w[0], w[1]]; })
+              : [["10:00", "12:30"], ["13:30", "19:00"]];
           }
           renderBhList();
         });
@@ -779,9 +811,9 @@
         const tm = String((document.getElementById("bsRuleTime") && document.getElementById("bsRuleTime").value) || "").trim();
         const rule = btn.getAttribute("data-day-rule") || "";
         if (!dt) return api.showToast("請選擇日期");
-        const res = await api.apiPost("staff_update_day_rule", { date: dt, time: tm, petRule: rule }, authCtx);
+        const res = await api.apiPost("staff_update_day_rule", { date: dt, time: tm, mode: rule === "full" ? "full" : "", petRule: rule === "full" ? "" : rule }, authCtx);
         if (!res || !res.ok) return api.showToast(api.errorText(res && res.error, res && res.message));
-        const label = rule === "dog_only" ? "僅限狗" : (rule === "cat_only" ? "僅限貓" : (rule === "closed" ? "關閉公休" : "貓狗皆可"));
+        const label = rule === "dog_only" ? "僅限狗" : (rule === "cat_only" ? "僅限貓" : (rule === "full" ? "設為滿約" : (rule === "closed" ? "關閉公休" : "貓狗皆可")));
         api.showToast("✅ 已設定 " + dt + (tm ? " " + tm + " 卡片" : " 整天") + "為「" + label + "」");
       });
     });
@@ -840,12 +872,14 @@
       const cleanPersOpts = splitTags("bsPersOpts");
       const cleanHealthOpts = splitTags("bsHealthOpts");
 
-      const closedLabels = dayOrder.filter(function (d) { return !(form.businessHours[d.k] || []).length; }).map(function (d) { return d.label; });
+      const closedLabels = dayOrder.filter(function (d) { return form.weeklyDefaults[d.k] === "closed" || !(form.businessHours[d.k] || []).length; }).map(function (d) { return d.label; });
+      const bookedLabels = dayOrder.filter(function (d) { return form.weeklyDefaults[d.k] === "booked"; }).map(function (d) { return d.label; });
       const ok = await confirmSheet(
         "確認儲存全部設定",
         "訂金 NT$ " + Number(deposit) + "、付款期限 " + Number(hours) + " 小時\n" +
         "時段間隔 " + Number(stepMin) + " 分、同時段名額 " + Number(capacity) + " 隻、開放 " + Number(daysAhead) + " 天\n" +
         "公休日：" + (closedLabels.length ? closedLabels.join("、") : "無") + "\n" +
+        (bookedLabels.length ? ("預設已預約：" + bookedLabels.join("、") + "\n") : "") +
         "服務項目：共 " + cleanServices.length + " 項",
         { confirmText: "儲存" }
       );
@@ -859,7 +893,7 @@
           needShopConfirm: form.needShopConfirm, notifyStaff: form.notifyStaff,
           stepMin: Number(stepMin), capacity: Number(capacity),
           daysAhead: Number(daysAhead), minNoticeHours: Number(minNotice),
-          businessHours: form.businessHours, serviceCatalog: cleanServices,
+          businessHours: form.businessHours, weeklyDefaults: form.weeklyDefaults, serviceCatalog: cleanServices,
           addonCatalog: cleanAddons, groomers: cleanGroomers,
           paymentMethods: cleanPayMethods, medicalTags: cleanMedTags,
           personalityOptions: cleanPersOpts, healthOptions: cleanHealthOpts
@@ -2496,7 +2530,13 @@
     const effRule = slotObj.petRule !== undefined ? slotObj.petRule : dayObj.petRule;
     const statusLabel = slotObj.status === "available" ? "可預約" : (slotObj.status === "full" ? "已滿" : "不開放");
     const petLabel = effRule === "dog_only" ? "🐶 僅限狗" : (effRule === "cat_only" ? "🐱 僅限貓" : "🐾 貓狗皆可");
-    const manualHint = sRule.closed ? "（手動關閉）" : (sRule.full ? "（手動設為已滿）" : (sRule.open ? "（手動開放）" : "（依行事曆自動）"));
+    const manualHint = sRule.closed
+      ? "（手動關閉）"
+      : (sRule.full
+        ? "（手動設為已滿）"
+        : (sRule.open
+          ? "（手動開放）"
+          : (dayObj.defaultFull ? "（依整天滿約設定）" : "（依行事曆自動）")));
 
     openSheetModal("編輯空檔｜" + dayObj.label + "（週" + dayObj.weekdayLabel + "）" + timeStr, function (bodyEl, closeFn) {
       bodyEl.innerHTML =
@@ -2561,7 +2601,8 @@
     }
     const activeDay = days.find(function (d) { return d.date === slotsEditorDate; }) || days[0];
     const dayRule = slotsEditorRules[activeDay.date] || {};
-    const hasDayManual = Boolean(dayRule.closed || dayRule.open || dayRule.petRule);
+    const hasSlotManual = Object.keys(slotsEditorRules).some(function (k) { return k.indexOf(activeDay.date + "_") === 0; });
+    const hasDayManual = Boolean(dayRule.closed || dayRule.open || dayRule.full || dayRule.petRule || hasSlotManual);
 
     const html = [];
     html.push(renderCalModeTabsHtml());
@@ -2579,8 +2620,9 @@
       if (d.closed) cls.push("closed");
       const dotClass = d.closed || !d.hasAvailable ? "dot-indicator dot-closed" : "dot-indicator dot-avail";
       const ruleShort = d.petRule === "dog_only" ? "🐶限狗" : (d.petRule === "cat_only" ? "🐱限貓" : "");
-      const hasAnyRule = Boolean(slotsEditorRules[d.date] && (slotsEditorRules[d.date].closed || slotsEditorRules[d.date].open || slotsEditorRules[d.date].petRule || (slotsEditorRules[d.date].extraSlots && slotsEditorRules[d.date].extraSlots.length)));
-      const subText = (d.closed ? (d.closedReason || "公休") : (ruleShort || ("(" + d.weekdayLabel + ")"))) + (hasAnyRule ? "✎" : "");
+      const dRuleObj = slotsEditorRules[d.date] || {};
+      const hasAnyRule = Boolean(dRuleObj.closed || dRuleObj.open || dRuleObj.full || dRuleObj.petRule || (dRuleObj.extraSlots && dRuleObj.extraSlots.length) || Object.keys(slotsEditorRules).some(function (k) { return k.indexOf(d.date + "_") === 0; }));
+      const subText = (d.closed ? (d.closedReason || "公休") : (ruleShort || (d.defaultFull && !d.hasAvailable ? "已滿" : ("(" + d.weekdayLabel + ")")))) + (hasAnyRule ? "✎" : "");
       html.push(
         '<button type="button" class="' + cls.join(" ") + '" data-ed-date="' + api.escapeHtml(d.date) + '">' +
         '  <span class="date-md">' + api.escapeHtml(d.label) + "</span>" +
@@ -2595,14 +2637,16 @@
     html.push(
       '<h2 class="card-title">' +
       "  <span>📅 " + api.escapeHtml(activeDay.label) + "（週" + api.escapeHtml(activeDay.weekdayLabel) + "）</span>" +
-      '  <span style="display:flex;gap:6px;align-items:center;">' + editorPetRuleBadge(activeDay.petRule) +
+      '  <span style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">' + editorPetRuleBadge(activeDay.petRule) +
+      (activeDay.defaultFull && !activeDay.closed ? '  <span class="pill" style="background:#FEF3C7;color:#92400E;border:1px solid #FCD34D;">預設滿約</span>' : "") +
       (activeDay.closed ? '  <span class="pill">公休中</span>' : "") + "</span>" +
       "</h2>"
     );
 
-    const isBothSelected = !activeDay.closed && !activeDay.petRule;
-    const isDogSelected = !activeDay.closed && activeDay.petRule === "dog_only";
-    const isCatSelected = !activeDay.closed && activeDay.petRule === "cat_only";
+    const isFullSelected = !activeDay.closed && Boolean(activeDay.defaultFull);
+    const isBothSelected = !activeDay.closed && !activeDay.defaultFull && !activeDay.petRule;
+    const isDogSelected = !activeDay.closed && !activeDay.defaultFull && activeDay.petRule === "dog_only";
+    const isCatSelected = !activeDay.closed && !activeDay.defaultFull && activeDay.petRule === "cat_only";
     const isClosedSelected = Boolean(activeDay.closed);
 
     html.push(
@@ -2612,6 +2656,7 @@
       '    <button type="button" class="chip chip-sm ' + (isBothSelected ? "selected" : "") + '" data-ed-day="open_both">🐾 開放・貓狗皆可</button>' +
       '    <button type="button" class="chip chip-sm ' + (isDogSelected ? "selected" : "") + '" data-ed-day="dog_only">🐶 整天僅限狗</button>' +
       '    <button type="button" class="chip chip-sm ' + (isCatSelected ? "selected" : "") + '" data-ed-day="cat_only">🐱 整天僅限貓</button>' +
+      '    <button type="button" class="chip chip-sm ' + (isFullSelected ? "selected" : "") + '" data-ed-day="full">🚫 全選滿約</button>' +
       '    <button type="button" class="chip chip-sm ' + (isClosedSelected ? "selected" : "") + '" data-ed-day="closed">🛌 整天公休</button>' +
       (hasDayManual ? '<button type="button" class="chip chip-sm" data-ed-day="auto">🔄 恢復週設定</button>' : "") +
       "  </div>" +
@@ -2694,6 +2739,9 @@
         } else if (act === "cat_only") {
           payload.mode = "open"; payload.petRule = "cat_only";
           msg = "🐱 " + activeDay.label + " 已設為「整天僅限貓」";
+        } else if (act === "full") {
+          payload.mode = "full";
+          msg = "🚫 " + activeDay.label + " 已設為「全選滿約」（點單格可個別開放）";
         } else if (act === "closed") {
           payload.mode = "closed";
           msg = "🛌 " + activeDay.label + " 已設為「整天公休」";

@@ -214,6 +214,9 @@
     const st = getMockState();
     st.mockDaySlotRules = st.mockDaySlotRules || {};
     const rules = st.mockDaySlotRules;
+    const weeklyDefaults = (st.mockBookingSettings && st.mockBookingSettings.weeklyDefaults) || {
+      "0": "open", "1": "closed", "2": "open", "3": "open", "4": "open", "5": "open", "6": "open"
+    };
     const days = [];
     const weekdayNames = ["日", "一", "二", "三", "四", "五", "六"];
     for (let d = 0; d < 30; d++) {
@@ -222,11 +225,14 @@
       const wd = new Date(ms).getUTCDay();
       const info = formatMmDdWeekday(iso);
       const dRule = rules[iso] || {};
+      const dayDefaultMode = weeklyDefaults[String(wd)] || (wd === 1 ? "closed" : "open");
+      const dayOverrideNotClosed = Boolean(dRule.open || dRule.full);
       const petRule = dRule.petRule !== undefined ? dRule.petRule : (wd === 3 ? "dog_only" : (d === 5 ? "cat_only" : ""));
-      if (dRule.closed || (!dRule.open && wd === 1)) {
-        days.push({ date: iso, label: info.label, weekday: wd, weekdayLabel: weekdayNames[wd], closed: true, closedReason: "公休", petRule: "", hasAvailable: false, slots: [] });
+      if (dRule.closed || (!dayOverrideNotClosed && dayDefaultMode === "closed")) {
+        days.push({ date: iso, label: info.label, weekday: wd, weekdayLabel: weekdayNames[wd], closed: true, closedReason: "公休", petRule: "", defaultMode: dayDefaultMode, defaultFull: false, hasAvailable: false, slots: [] });
         continue;
       }
+      const dayIsBooked = Boolean(dRule.full || (!dRule.open && dayDefaultMode === "booked"));
       const baseTimes = ["10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00"];
       if (Array.isArray(dRule.extraSlots)) {
         dRule.extraSlots.forEach(function (t) {
@@ -240,6 +246,7 @@
         if (sRule.closed) status = "unavailable";
         else if (sRule.full) status = "full";
         else if (sRule.open) status = "available";
+        else if (dayIsBooked) status = "full";
         else if (d === 0 && idx < 3) status = "unavailable";
         else if (d === 1 && (t === "14:00" || t === "15:00")) status = "full";
         else status = "available";
@@ -255,6 +262,8 @@
         closed: false,
         closedReason: "",
         petRule: petRule,
+        defaultMode: dayDefaultMode,
+        defaultFull: dayIsBooked,
         hasAvailable: slots.some(function (s) { return s.status === "available"; }),
         slots: slots
       });
@@ -605,12 +614,20 @@
         }
         delete rules[dateStr + "_" + timeStr];
       } else if (mode === "auto") {
+        if (!timeStr) {
+          Object.keys(rules).forEach(function (rk) { if (rk.indexOf(dateStr + "_") === 0) delete rules[rk]; });
+        }
         if (prevExtra && prevExtra.length) rules[key] = { extraSlots: prevExtra };
         else delete rules[key];
       } else if (mode === "open") {
         rules[key] = Object.assign(prevExtra ? { extraSlots: prevExtra } : {}, { open: true, petRule: petRule || "" });
       } else if (mode === "full") {
-        rules[key] = { full: true };
+        if (!timeStr) {
+          rules[dateStr] = Object.assign(prevExtra ? { extraSlots: prevExtra } : {}, { full: true });
+          Object.keys(rules).forEach(function (rk) { if (rk.indexOf(dateStr + "_") === 0) delete rules[rk]; });
+        } else {
+          rules[key] = { full: true };
+        }
       } else if (mode === "closed" || petRule === "closed") {
         rules[key] = Object.assign(prevExtra ? { extraSlots: prevExtra } : {}, { closed: true, reason: "公休" });
       } else if (!petRule) {
@@ -864,7 +881,11 @@
     }
     if (action === "staff_booking_settings") {
       if (!st.mockBookingSettings) {
-        st.mockBookingSettings = { deposit: 300, deadlineHours: 24, bankAccount: "822 中國信託 123-456-789012\n戶名 王小明", needShopConfirm: false, notifyStaff: true };
+        st.mockBookingSettings = {
+          deposit: 300, deadlineHours: 24, bankAccount: "822 中國信託 123-456-789012\n戶名 王小明",
+          needShopConfirm: false, notifyStaff: true,
+          weeklyDefaults: { "0": "open", "1": "closed", "2": "open", "3": "open", "4": "open", "5": "open", "6": "open" }
+        };
       }
       if (params.op === "save") {
         const inp = params.settings || {};
