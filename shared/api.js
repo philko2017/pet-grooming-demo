@@ -780,7 +780,7 @@
       return Promise.resolve({ ok: true, recordId: params.recordId, status: "已取消" });
     }
     if (action === "staff_extend_booking") {
-      return Promise.resolve({ ok: true, recordId: params.recordId, status: "待付訂金", deadline: todayIsoTaipei(2) + " 20:00" });
+      return Promise.resolve({ ok: true, recordId: params.recordId, status: "許願待確認", deadline: "" });
     }
     if (action === "staff_link_event") {
       return Promise.resolve({ ok: true, eventId: params.eventId, phone: params.phone, customerName: "陳小美" });
@@ -808,13 +808,13 @@
           color: "#8E5B2E",
           booking: {
             recordId: bkId,
-            status: "待確認收款",
+            status: "許願待確認",
             petName: "奶茶",
             ownerName: "陳小美",
             phone: "0912345678",
             service: "基礎洗澡",
-            deposit: 300,
-            last5: "12345"
+            deposit: 0,
+            last5: ""
           }
         },
         {
@@ -882,8 +882,8 @@
     if (action === "staff_booking_settings") {
       if (!st.mockBookingSettings) {
         st.mockBookingSettings = {
-          deposit: 300, deadlineHours: 24, bankAccount: "822 中國信託 123-456-789012\n戶名 王小明",
-          needShopConfirm: false, notifyStaff: true,
+          deposit: 0, deadlineHours: 24, bankAccount: "",
+          needShopConfirm: true, notifyStaff: true,
           weeklyDefaults: { "0": "open", "1": "closed", "2": "open", "3": "open", "4": "open", "5": "open", "6": "open" }
         };
       }

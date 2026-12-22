@@ -143,11 +143,39 @@
     return selectedWishes.findIndex(function (w) { return w.date === date && w.time === time; });
   }
 
+  function maxWishCount() {
+    const n = Number(slotsPayload && slotsPayload.wishMax);
+    return n >= 1 && n <= 5 ? n : 3;
+  }
+
+  function isPastSlot(dateStr, timeStr) {
+    const d = String(dateStr || "").trim();
+    const t = String(timeStr || "").trim();
+    const tm = t.match(/^(\d{1,2}):(\d{2})$/);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(d) || !tm) return false;
+    const ms = Date.parse(d + "T" + tm[1].padStart(2, "0") + ":" + tm[2] + ":00+08:00");
+    return !isNaN(ms) && ms <= Date.now();
+  }
+
+  function effectiveSlotStatus(dateStr, slot) {
+    if (!slot) return "unavailable";
+    if (isPastSlot(dateStr, slot.time)) return "unavailable";
+    return slot.status;
+  }
+
+  function dayHasAvailableNow(dayObj) {
+    if (!dayObj || dayObj.closed) return false;
+    return (dayObj.slots || []).some(function (sl) {
+      return effectiveSlotStatus(dayObj.date, sl) === "available";
+    });
+  }
+
   function renderSlotsFooter() {
+    const maxWish = maxWishCount();
     if (selectedWishes.length > 0) {
       setFooter(
         '<button type="button" class="btn btn-secondary" id="btnSpecialReq" style="flex:0 0 auto;">特殊需求</button>' +
-        '<button type="button" class="btn btn-primary" style="flex:1;" id="btnBookSlot">送出許願單（已選 ' + selectedWishes.length + "/3 個時段）›</button>"
+        '<button type="button" class="btn btn-primary" style="flex:1;" id="btnBookSlot">送出許願單（已選 ' + selectedWishes.length + "/" + maxWish + " 個時段）›</button>"
       );
       document.getElementById("btnSpecialReq").addEventListener("click", function () {
         window.location.href = api.buildOaMessageUrl(oaId(), "您好，我有特殊預約時段需求，想與店家確認🐾");
@@ -162,11 +190,14 @@
 
   function renderSlots() {
     if (!slotsPayload || !slotsPayload.days) return;
-    setHeader("查詢可預約時段（許願單）", "最多複選 3 個希望時段，店家確認後才鎖定", true);
+    const maxWish = maxWishCount();
+    selectedWishes = selectedWishes.filter(function (w) { return !isPastSlot(w.date, w.time); });
+    setHeader("查詢可預約時段（許願單）", "最多複選 " + maxWish + " 個希望時段，店家確認後才鎖定", true);
     const days = slotsPayload.days;
 
     if (!selectedDate || !days.some(function (d) { return d.date === selectedDate; })) {
-      selectedDate = pickDefaultDate(days);
+      const firstNow = days.find(dayHasAvailableNow);
+      selectedDate = firstNow ? firstNow.date : pickDefaultDate(days);
     }
 
     const activeDay = days.find(function (d) { return d.date === selectedDate; }) || days[0];
@@ -182,7 +213,7 @@
 
     if (selectedWishes.length > 0) {
       html.push('<div class="card" style="border-color:var(--primary);background:#FFFDF9;">');
-      html.push('<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong>📝 已選許願時段（' + selectedWishes.length + '/3）</strong><button type="button" class="btn btn-outline btn-sm" id="btnClearWishes">全部清除</button></div>');
+      html.push('<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;"><strong>📝 已選許願時段（' + selectedWishes.length + "/" + maxWish + '）</strong><button type="button" class="btn btn-outline btn-sm" id="btnClearWishes">全部清除</button></div>');
       selectedWishes.forEach(function (w, idx) {
         html.push(
           '<div style="display:flex;justify-content:space-between;align-items:center;padding:4px 0;font-size:14px;">' +
@@ -217,7 +248,8 @@
       const cls = ["date-pill"];
       if (d.date === activeDay.date) cls.push("active");
       if (d.closed) cls.push("closed");
-      const dotClass = d.closed || !d.hasAvailable ? "dot-indicator dot-closed" : "dot-indicator dot-avail";
+      const availNow = dayHasAvailableNow(d);
+      const dotClass = d.closed || !availNow ? "dot-indicator dot-closed" : "dot-indicator dot-avail";
       const ruleShort = d.petRule === "dog_only" ? "🐶限狗" : (d.petRule === "cat_only" ? "🐱限貓" : "");
       const subText = d.closed ? (d.closedReason || "公休") : (ruleShort || ("(" + d.weekdayLabel + ")"));
       html.push(
@@ -240,7 +272,7 @@
     );
 
     if (activeDay.closed) {
-      const nextAvail = days.find(function (d) { return d.hasAvailable; });
+      const nextAvail = days.find(dayHasAvailableNow);
       html.push(
         '<div style="text-align:center;padding:22px 8px;">' +
         '  <div style="font-size:34px;margin-bottom:6px;">🛌</div>' +
@@ -256,7 +288,8 @@
     } else {
       html.push('<div class="slots-grid">');
       activeDay.slots.forEach(function (slot) {
-        if (slot.status === "available") {
+        const effStatus = effectiveSlotStatus(activeDay.date, slot);
+        if (effStatus === "available") {
           const wIdx = wishIndexOf(activeDay.date, slot.time);
           const isSel = wIdx !== -1;
           const slotRule = slot.petRule !== undefined ? slot.petRule : activeDay.petRule;
@@ -272,9 +305,9 @@
           );
         } else {
           html.push(
-            '<div class="slot-card ' + (slot.status === "full" ? "slot-full" : "slot-unavailable") + '">' +
+            '<div class="slot-card ' + (effStatus === "full" ? "slot-full" : "slot-unavailable") + '">' +
             '  <span class="slot-time">' + api.escapeHtml(slot.time) + "</span>" +
-            '  <span class="slot-badge">' + (slot.status === "full" ? "已滿" : "不開放") + "</span>" +
+            '  <span class="slot-badge">' + (effStatus === "full" ? "已滿" : "不開放") + "</span>" +
             "</div>"
           );
         }
@@ -298,12 +331,17 @@
     mainEl.querySelectorAll("[data-time]").forEach(function (btn) {
       btn.addEventListener("click", function () {
         const t = btn.getAttribute("data-time");
+        if (isPastSlot(activeDay.date, t)) {
+          api.showToast("這個時段已經過囉，請選擇其他時段");
+          loadSlots();
+          return;
+        }
         const existIdx = wishIndexOf(activeDay.date, t);
         if (existIdx !== -1) {
           selectedWishes.splice(existIdx, 1);
         } else {
-          if (selectedWishes.length >= 3) {
-            api.showToast("最多可複選 3 個希望時段喔！");
+          if (selectedWishes.length >= maxWish) {
+            api.showToast("最多可複選 " + maxWish + " 個希望時段喔！");
             return;
           }
           selectedWishes.push({
@@ -368,11 +406,13 @@
   }
 
   async function startBooking() {
+    selectedWishes = selectedWishes.filter(function (w) { return !isPastSlot(w.date, w.time); });
     if (!selectedWishes.length) {
-      api.showToast("請先選擇至少 1 個希望時段");
+      api.showToast("請先選擇至少 1 個未過期的希望時段");
+      renderSlots();
       return;
     }
-    form.wishSlots = selectedWishes.slice(0, 3);
+    form.wishSlots = selectedWishes.slice(0, maxWishCount());
     setUrlParams({});
     setHeader("送出預約許願單", "已選 " + form.wishSlots.length + " 個希望時段", false);
     setFooter("");
@@ -524,6 +564,11 @@
     if (!form.pets.length && !form.tempPetName) return api.showToast("請輸入毛孩名字或先建檔");
     const service = composedService();
     if (!service) return api.showToast("請選擇服務項目");
+    if (form.wishSlots.some(function (w) { return isPastSlot(w.date, w.time); })) {
+      api.showToast("所選時段中有已過去的時間，請重新挑選");
+      loadSlots();
+      return;
+    }
 
     submitting = true;
     const btn = document.getElementById("btnBookConfirm");
@@ -565,9 +610,14 @@
   // -------------------------------------------------------------------------
 
   async function startResume(recordId, date, time) {
+    if (isPastSlot(date, time)) {
+      api.showToast("原本挑選的時段已經過了，請重新選擇希望時段");
+      loadSlots();
+      return;
+    }
     form.date = date;
     form.time = time;
-    setHeader("確認預約", "顧客單已送出", false);
+    setHeader("送出預約許願單", "顧客單已送出", false);
     setFooter("");
     renderLoading();
     const auth = await ensureAuth();
@@ -579,16 +629,21 @@
       '<div class="card" style="text-align:center;padding:22px 16px;">' +
       '  <div class="state-emoji">🐾</div>' +
       '  <h2 style="margin:0 0 8px;color:var(--primary-dark);">顧客單填好了！</h2>' +
-      '  <p style="margin:0 0 16px;">最後一步，確認預約這個時段：<br><strong style="font-size:18px;">' + api.escapeHtml(slotLabel(date, time)) + "</strong></p>" +
+      '  <p style="margin:0 0 16px;">最後一步，送出預約許願單（由店家與您確認最終時間）：<br><strong style="font-size:18px;">' + api.escapeHtml(slotLabel(date, time)) + "</strong></p>" +
       "</div>";
-    setFooter('<button type="button" class="btn btn-primary btn-block" id="btnResumeConfirm">確認預約</button>');
+    setFooter('<button type="button" class="btn btn-primary btn-block" id="btnResumeConfirm">送出預約許願單</button>');
     const btn = document.getElementById("btnResumeConfirm");
     btn.addEventListener("click", async function () {
       if (submitting) return;
+      if (isPastSlot(date, time)) {
+        api.showToast("這個時段已經過了，請重新挑選");
+        loadSlots();
+        return;
+      }
       submitting = true;
       btn.disabled = true;
-      btn.textContent = "預約中…";
-      const res = await api.apiPost("book_slot", { recordId: recordId }, authCtx);
+      btn.textContent = "送出許願單中…";
+      const res = await api.apiPost("book_slot", { recordId: recordId, wishSlots: [{ date: date, time: time }] }, authCtx);
       submitting = false;
       if (res && !res.ok && res.error === "validation") {
         // 例如顧客單還在等店家核對身分
@@ -600,7 +655,7 @@
         lineAskFooter("您好，我剛填好顧客單，想預約 " + slotLabel(date, time) + " 🐾");
         return;
       }
-      handleBookResult(res, function () { btn.disabled = false; btn.textContent = "確認預約"; });
+      handleBookResult(res, function () { btn.disabled = false; btn.textContent = "送出預約許願單"; });
     });
   }
 

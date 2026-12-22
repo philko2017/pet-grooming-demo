@@ -115,12 +115,14 @@
     return res;
   }
 
-  // ---------- 新預約／待確認收款 ----------
+  // ---------- 許願單／工作卡 ----------
   const bookingBadge = document.getElementById("navBookingBadge");
 
   function updateBookingBadge(list) {
     if (!bookingBadge) return;
-    const n = (list || []).filter(function (b) { return b.status === "待確認收款" || b.status === "待店家確認"; }).length;
+    const n = (list || []).filter(function (b) {
+      return b.status === "許願待確認" || b.status === "待店家確認" || b.status === "待確認收款";
+    }).length;
     bookingBadge.textContent = String(n);
     bookingBadge.classList.toggle("hidden", n === 0);
   }
@@ -876,7 +878,7 @@
       const bookedLabels = dayOrder.filter(function (d) { return form.weeklyDefaults[d.k] === "booked"; }).map(function (d) { return d.label; });
       const ok = await confirmSheet(
         "確認儲存全部設定",
-        "訂金 NT$ " + Number(deposit) + "、付款期限 " + Number(hours) + " 小時\n" +
+        "預約模式：許願單（免訂金，確認後才鎖定時段）\n" +
         "時段間隔 " + Number(stepMin) + " 分、同時段名額 " + Number(capacity) + " 隻、開放 " + Number(daysAhead) + " 天\n" +
         "公休日：" + (closedLabels.length ? closedLabels.join("、") : "無") + "\n" +
         (bookedLabels.length ? ("預設已預約：" + bookedLabels.join("、") + "\n") : "") +
@@ -1413,10 +1415,13 @@
       html.push('<div class="card"><p class="muted" style="text-align:center;margin:0;">尚無美容紀錄</p></div>');
     } else {
       records.forEach(function (rec) {
+        const recTitle = rec.date
+          ? ("📅 " + api.escapeHtml(rec.date) + (rec.time ? " " + api.escapeHtml(rec.time) : ""))
+          : "📝 顧客資料建檔";
         html.push('<div class="card">');
         html.push(
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
-          '  <strong>📅 ' + api.escapeHtml(rec.date || "") + (rec.time ? " " + api.escapeHtml(rec.time) : "") + "</strong>" +
+          "  <strong>" + recTitle + "</strong>" +
           '  <button type="button" class="btn btn-secondary btn-sm" data-edit-rec="' + api.escapeHtml(rec.recordId) + '">編輯</button>' +
           "</div>" +
           '<div style="font-size:14px;">' +
@@ -2021,8 +2026,8 @@
   function openCalendarBookingModal(ev) {
     const b = ev.booking || {};
     const title = (b.petName || "毛孩") + "・" + (b.service || "預約");
-    const canHandle = b.status === "待確認收款" || b.status === "待付訂金" || b.status === "待店家確認";
-    const statusPillClass = b.status === "已確認" ? "pill-green" : (b.status === "待確認收款" ? "pill-amber" : "pill-red");
+    const canHandle = b.status === "許願待確認" || b.status === "待店家確認" || b.status === "待確認收款" || b.status === "待付訂金";
+    const statusPillClass = b.status === "已確認" ? "pill-green" : (b.status === "許願待確認" || b.status === "待確認收款" || b.status === "待店家確認" ? "pill-amber" : "pill-red");
     openSheetModal("系統預約", function (bodyEl, closeFn) {
       bodyEl.innerHTML =
         '<div class="summary-row"><span class="summary-k">寵物／服務</span><span class="summary-v">' + api.escapeHtml(title) + "</span></div>" +
@@ -2030,7 +2035,7 @@
         '<div class="summary-row"><span class="summary-k">飼主</span><span class="summary-v">' + api.escapeHtml(b.ownerName || "—") +
         (b.phone ? '（<a href="tel:' + api.escapeHtml(b.phone) + '">' + api.escapeHtml(b.phone) + "</a>）" : "") + "</span></div>" +
         '<div class="summary-row"><span class="summary-k">狀態</span><span class="summary-v"><span class="pill ' + statusPillClass + '">' + api.escapeHtml(b.status || "—") + "</span></span></div>" +
-        '<div class="summary-row"><span class="summary-k">訂金</span><span class="summary-v">' + (b.deposit > 0 ? ("NT$ " + api.escapeHtml(String(b.deposit))) : "無") + "</span></div>" +
+        (b.deposit > 0 ? ('<div class="summary-row"><span class="summary-k">訂金</span><span class="summary-v">NT$ ' + api.escapeHtml(String(b.deposit)) + "</span></div>") : "") +
         (b.last5 ? '<div class="summary-row"><span class="summary-k">末五碼</span><span class="summary-v">' + api.escapeHtml(b.last5) + "</span></div>" : "") +
         '<div class="btn-row" style="margin-top:14px;">' +
         (canHandle && b.recordId ? '<button type="button" class="btn btn-primary" id="btnCalGoBooking">前往處理</button>' : "") +

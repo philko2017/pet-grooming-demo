@@ -104,14 +104,18 @@
     },
     pet: null,
     booking: {
-      date: api.todayIsoTaipei(0),
-      time: "14:00",
+      date: "",
+      time: "",
       serviceTags: [],
       serviceCustom: "",
       note: ""
     }
   };
   state.pet = state.petDrafts[0];
+
+  function hasSlotFromUrl() {
+    return Boolean(state.fromUrlDate && state.fromUrlTime);
+  }
 
   function newRequestId() {
     if (window.crypto && typeof window.crypto.randomUUID === "function") {
@@ -211,6 +215,10 @@
     state.petDrafts = [createEmptyPetDraft()];
     state.activePetIdx = 0;
     state.pet = state.petDrafts[0];
+    if (!hasSlotFromUrl()) {
+      state.booking.date = "";
+      state.booking.time = "";
+    }
     state.booking.serviceTags = [];
     state.booking.serviceCustom = "";
     state.booking.note = "";
@@ -259,8 +267,10 @@
       state.pet.age = val("inAge");
       state.pet.microchip = val("inMicrochip");
     } else if (state.step === 4) {
-      state.booking.date = val("inBookDate") || state.booking.date;
-      state.booking.time = val("inBookTime") || state.booking.time;
+      const elDate = document.getElementById("inBookDate");
+      const elTime = document.getElementById("inBookTime");
+      if (elDate) state.booking.date = elDate.value.trim() || state.booking.date;
+      if (elTime) state.booking.time = elTime.value.trim() || state.booking.time;
       state.booking.serviceCustom = val("inServiceCustom");
       state.booking.note = val("inBookNote");
       state.pet.personalityExtra = val("inPersonalityExtra");
@@ -313,11 +323,11 @@
     const html = [];
     html.push(renderStepper(state.step));
 
-    if (state.fromUrlDate && state.fromUrlTime && state.step !== 5) {
+    if (hasSlotFromUrl() && state.step !== 5) {
       html.push(
         '<div class="notice-banner" style="display:flex;justify-content:space-between;align-items:center;">' +
-        "  <span>📅 本次預約：<strong>" + api.escapeHtml(state.booking.date) + " " + api.escapeHtml(state.booking.time) + "</strong></span>" +
-        '  <span class="pill pill-green">已帶入時間</span>' +
+        "  <span>📅 洽詢／希望時段：<strong>" + api.escapeHtml(state.booking.date) + " " + api.escapeHtml(state.booking.time) + "</strong></span>" +
+        '  <span class="pill">' + (state.fromSlots ? "待回查空檔送出" : "需待店家確認") + "</span>" +
         "</div>"
       );
     }
@@ -496,30 +506,25 @@
     } else if (state.step === 4) {
       const slotsBase = (cfg.PAGES && cfg.PAGES.SLOTS) || "../pet-slots/";
       html.push('<div class="card">');
-      html.push('<h2 class="card-title">✂️ Step 4-1｜本次預約時間與服務</h2>');
       if (state.fromSlots) {
+        html.push('<h2 class="card-title">✂️ Step 4-1｜希望時段與服務項目</h2>');
         html.push(
           '<div class="notice-banner" style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">' +
-          '  <div><strong>📅 已選預約時段</strong><br>' + api.escapeHtml(state.booking.date + " " + state.booking.time) + "</div>" +
+          '  <div><strong>📅 已帶入希望時段</strong><br>' + api.escapeHtml(state.booking.date + " " + state.booking.time) + "</div>" +
           '  <a class="btn btn-outline btn-sm" href="' + api.escapeHtml(slotsBase) + '">重選時段</a>' +
           "</div>"
         );
-      } else {
+      } else if (hasSlotFromUrl()) {
+        html.push('<h2 class="card-title">✂️ Step 4-1｜洽詢時段與服務項目</h2>');
         html.push(
-          '<div class="form-group">' +
-          '  <label class="form-label" for="inBookDate">預約日期<span class="req-star">*</span></label>' +
-          '  <input class="form-input" id="inBookDate" type="date" value="' + api.escapeHtml(state.booking.date) + '">' +
-          "</div>" +
-          '<div class="form-group">' +
-          '  <label class="form-label" for="inBookTime">預約時段<span class="req-star">*</span></label>' +
-          '  <div class="chips-grid" style="margin-bottom:8px;">' +
-          TIME_CHIPS.map(function (t) {
-            return '<button type="button" class="chip chip-sm ' + (state.booking.time === t ? "selected" : "") + '" data-time="' + t + '">' + t + "</button>";
-          }).join("") +
-          "  </div>" +
-          '  <input class="form-input" id="inBookTime" type="time" value="' + api.escapeHtml(state.booking.time) + '">' +
+          '<div class="notice-banner" style="margin-bottom:12px;">' +
+          '  <strong>📅 預填洽詢時段：</strong>' + api.escapeHtml(state.booking.date + " " + state.booking.time) +
+          '  <div class="muted" style="font-size:12.5px;margin-top:4px;">實際預約時間仍須與店家確認後才算成立。</div>' +
           "</div>"
         );
+      } else {
+        html.push('<h2 class="card-title">✂️ Step 4-1｜常選／預計美容項目</h2>');
+        html.push('<p class="muted" style="margin:0 0 10px;font-size:13px;">此表單僅先建立毛孩顧客資料，填完後可再到「查空檔」許願或於 LINE 討論預約時間。</p>');
       }
       html.push(
         '<div class="form-group" style="margin-bottom:0;">' +
@@ -614,7 +619,11 @@
       html.push(summaryRow("聯絡電話", state.owner.phone));
       if (state.owner.realName) html.push(summaryRow("真實姓名", state.owner.realName));
       html.push(summaryRow("毛寶貝" + (state.petDrafts.length > 1 ? "（共 " + state.petDrafts.length + " 隻）" : ""), petSummaryText));
-      html.push(summaryRow("預約時間", state.booking.date + " " + state.booking.time));
+      if (hasSlotFromUrl()) {
+        html.push(summaryRow("希望／討論時段", state.booking.date + " " + state.booking.time + "（需待店家確認）"));
+      } else {
+        html.push(summaryRow("預約時間", "建檔後再於查空檔許願或 LINE 討論"));
+      }
       html.push(summaryRow("服務項目", svc));
       html.push(summaryRow("個性／健康", persHlthSummary));
       html.push(summaryRow("緊急送醫", state.pet.emergencyMethod + (state.pet.emergencyMethod === "指定醫院" && state.pet.designatedHospital ? "（" + state.pet.designatedHospital + "）" : "")));
@@ -852,9 +861,11 @@
       });
       document.getElementById("btnNext4").addEventListener("click", function () {
         captureCurrentStepInputs();
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(state.booking.date)) return api.showToast("請選擇正確的預約日期");
-        if (!state.booking.time) return api.showToast("請選擇或填寫預約時段");
-        if (!getComposedService()) return api.showToast("請選擇或填寫本次服務項目");
+        if (hasSlotFromUrl()) {
+          if (!/^\d{4}-\d{2}-\d{2}$/.test(state.booking.date)) return api.showToast("請選擇正確的預約日期");
+          if (!state.booking.time) return api.showToast("請選擇或填寫預約時段");
+        }
+        if (!getComposedService()) return api.showToast("請選擇或填寫常選／預計服務項目");
         state.step = 5;
         renderStep(true);
       });
@@ -960,39 +971,45 @@
   }
 
   function renderSuccess() {
-    if (stepSubtitle) stepSubtitle.textContent = "填寫完成！謝謝您";
+    if (stepSubtitle) stepSubtitle.textContent = "顧客資料建檔完成";
     const r = state.lastResult || {};
+    const slotsBase = (cfg.PAGES && cfg.PAGES.SLOTS) || "../pet-slots/";
     const displayPetNames = r.petNames || state.petDrafts.map(function (p) { return p.name; }).filter(Boolean).join("、") || state.pet.name;
     const html = [];
     html.push('<div class="card" style="text-align:center;padding:24px 16px;">');
-    html.push('  <div class="state-emoji">🎉</div>');
-    html.push('  <h2 style="margin:0 0 8px;color:var(--primary-dark);">填寫完成！謝謝您</h2>');
+    html.push('  <div class="state-emoji">📝</div>');
+    html.push('  <h2 style="margin:0 0 8px;color:var(--primary-dark);">顧客資料建檔完成！</h2>');
     html.push(
       '  <p style="margin:0 0 12px;">我們已經收到 <strong>' +
       api.escapeHtml(displayPetNames) +
-      "</strong> 的資料囉！<br>預約時間：<strong>" +
-      api.escapeHtml(state.booking.date) +
-      " " +
-      api.escapeHtml(state.booking.time) +
-      "</strong></p>"
+      "</strong> 的顧客資料囉！</p>"
     );
     if (r.customerSheetId) {
-      html.push('<div class="pill pill-green" style="margin-bottom:10px;">顧客單號：' + api.escapeHtml(r.customerSheetId) + "</div>");
+      html.push('<div class="pill pill-green" style="margin-bottom:12px;">顧客單號：' + api.escapeHtml(r.customerSheetId) + "</div>");
     }
+    html.push(
+      '<div class="alert-box" style="text-align:left;background:#FFFBEB;border-color:#FCD34D;color:#92400E;margin-bottom:12px;">' +
+      '  <div class="alert-box-body">' +
+      '    <strong>📌 請注意：目前僅完成顧客建檔，尚未完成預約喔！</strong><br>' +
+      '    後續請點下方「前往查空檔／送出許願單」，或在 LINE 聊天室與我們討論預約時間。' +
+      "  </div>" +
+      "</div>"
+    );
     if (r.pdfGenerated === false) {
       html.push('<div class="notice-banner" style="text-align:left;">資料已儲存！顧客單 PDF 正在補產中，到店後店家會幫您處理喔。</div>');
     }
     if (r.pendingBind) {
       html.push(
         '<div class="notice-banner" style="text-align:left;">因核對既有電話資料中，店員確認後就會幫您把過去的紀錄連起來喔～' +
-        (state.fromSlots ? "（若急著確認該時段，可直接傳訊或來電給我們）" : "") +
+        (state.fromSlots ? "（若急著討論預約時段，可直接傳訊或來電給我們）" : "") +
         "</div>"
       );
     }
-    html.push('<p class="muted" style="margin:8px 0 18px;">溫莎城堡寵物沙龍期待與您和 ' + api.escapeHtml(displayPetNames) + " 見面，到店時再麻煩於櫃檯簽名確認即可。</p>");
+    html.push('<p class="muted" style="margin:8px 0 18px;">待預約時間確認並實際到店時，再麻煩於櫃檯簽名確認即可。</p>');
     html.push(
       '  <div class="btn-row" style="flex-direction:column;">' +
-      '    <button type="button" class="btn btn-primary" id="btnCloseLiff">關閉視窗</button>' +
+      '    <a class="btn btn-primary" href="' + api.escapeHtml(slotsBase) + '">📅 前往查空檔／送出許願單</a>' +
+      '    <button type="button" class="btn btn-secondary" id="btnCloseLiff">關閉視窗（回 LINE 聊天室）</button>' +
       '    <button type="button" class="btn btn-outline" id="btnAnotherPet">＋ 為另一隻毛孩填單</button>' +
       "  </div>"
     );

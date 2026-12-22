@@ -255,11 +255,15 @@
     }
 
     records.forEach(function (rec) {
+      const dateTitle = rec.date
+        ? ("📅 " + api.escapeHtml((rec.date || "").replace(/-/g, "/")) + (rec.time ? " " + api.escapeHtml(rec.time) : ""))
+        : "📝 顧客資料建檔";
+      const badgeLabel = rec.date ? "已完成" : "已建檔";
       html.push('<div class="card">');
       html.push(
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">' +
-        '  <strong style="font-size:16px;">📅 ' + api.escapeHtml((rec.date || "").replace(/-/g, "/")) + (rec.time ? " " + api.escapeHtml(rec.time) : "") + "</strong>" +
-        '  <span class="pill pill-green">已完成</span>' +
+        '  <strong style="font-size:16px;">' + dateTitle + "</strong>" +
+        '  <span class="pill pill-green">' + badgeLabel + "</span>" +
         "</div>"
       );
       html.push('<div style="margin-bottom:4px;"><strong>項目：</strong>' + api.escapeHtml(rec.service || "—") + "</div>");
