@@ -413,20 +413,39 @@
       });
     }
     if (action === "staff_search") {
+      const kw = String(params.keyword || "").trim().toLowerCase();
+      const kwDigits = kw.replace(/\D/g, "");
+      const allCusts = [
+        {
+          phone: "0912345678",
+          name: "陳小美",
+          hasAlert: Boolean(st.profile.owner.alert),
+          lastUpdated: st.profile.today + " 14:00",
+          pets: st.profile.pets.map(function (p) {
+            return { petId: p.petId, name: p.name, species: p.species, breed: p.breed, status: p.status };
+          })
+        },
+        {
+          phone: "0987654321",
+          name: "林先生",
+          hasAlert: false,
+          lastUpdated: st.profile.today + " 11:00",
+          pets: [
+            { petId: "P-0009", name: "麻糬", species: "貓", breed: "米克斯", status: "使用中" }
+          ]
+        }
+      ];
+      const matched = !kw ? allCusts : allCusts.filter(function (c) {
+        if (c.name.toLowerCase().indexOf(kw) !== -1) return true;
+        if (kwDigits && c.phone.indexOf(kwDigits) !== -1) return true;
+        return (c.pets || []).some(function (p) {
+          return (p.name + " " + p.breed).toLowerCase().indexOf(kw) !== -1;
+        });
+      });
       return Promise.resolve({
         ok: true,
-        customers: [
-          {
-            phone: "0912345678",
-            name: "陳小美",
-            hasAlert: Boolean(st.profile.owner.alert),
-            lastUpdated: st.profile.today + " 14:00",
-            pets: st.profile.pets.map(function (p) {
-              return { petId: p.petId, name: p.name, species: p.species, breed: p.breed, status: p.status };
-            })
-          }
-        ],
-        total: 1
+        customers: matched,
+        total: matched.length
       });
     }
     if (action === "staff_customer") {
@@ -719,21 +738,28 @@
     }
     if (action === "staff_quick_booking") {
       st.mockBookings = st.mockBookings || [];
-      const newBk = {
-        recordId: "G-" + String(100 + st.mockBookings.length),
-        date: params.date || todayIsoTaipei(0),
-        time: params.time || "14:00",
-        petName: "奶茶",
-        service: params.service || "基礎洗澡",
-        status: "已確認",
-        ownerName: "陳小美",
-        phone: params.phone || "0912345678",
-        groomer: params.groomer || "沙沙",
-        calendarSynced: params.syncCalendar !== false,
-        paymentStatus: "未收款"
-      };
-      st.mockBookings.unshift(newBk);
-      return Promise.resolve({ ok: true, booking: newBk });
+      const dates = Array.isArray(params.dates) && params.dates.length
+        ? params.dates : [params.date || todayIsoTaipei(0)];
+      const visitType = params.visitType === "包月" ? "包月" : "單次";
+      const created = dates.map(function (d, idx) {
+        const newBk = {
+          recordId: "G-" + String(100 + st.mockBookings.length + idx),
+          date: d,
+          time: params.time || "14:00",
+          petName: "奶茶",
+          service: params.service || "基礎洗澡",
+          status: "已確認",
+          ownerName: "陳小美",
+          phone: params.phone || "0912345678",
+          groomer: params.groomer || "沙沙",
+          visitType: visitType,
+          calendarSynced: params.syncCalendar !== false,
+          paymentStatus: "未收款"
+        };
+        return newBk;
+      });
+      created.slice().reverse().forEach(function (b) { st.mockBookings.unshift(b); });
+      return Promise.resolve({ ok: true, booking: created[0], bookings: created, count: created.length });
     }
     if (action === "staff_checkout_booking") {
       (st.mockBookings || []).forEach(function (b) {

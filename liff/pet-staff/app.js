@@ -185,7 +185,8 @@
         html.push(
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">' +
           '  <strong style="font-size:16px;">🐾 ' + api.escapeHtml(b.petName || "") + "・" + api.escapeHtml(b.service || "") + "</strong>" +
-          '  <span style="display:flex;gap:4px;align-items:center;">' +
+          '  <span style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end;">' +
+          (b.visitType === "包月" ? '<span class="pill pill-amber">🔄 包月</span>' : "") +
           (isConfirmed ? ('<span class="pill" style="background:' + (b.calendarSynced ? "#e8f5e9;color:#2e7d32" : "#fff3e0;color:#e65100") + ';">' + (b.calendarSynced ? "✅ 已同步日曆" : "⚠️ 未同步日曆") + "</span>") : "") +
           '    <span class="pill">' + id + "</span>" +
           "  </span>" +
@@ -226,6 +227,7 @@
         if (isConfirmed) {
           html.push('<button type="button" class="btn btn-secondary btn-sm" data-bk-sync="' + id + '">' + (b.calendarSynced ? "🔄 更新日曆" : "📅 同步至 Google 行事曆") + "</button>");
           html.push('<button type="button" class="btn btn-primary btn-sm" data-bk-checkout="' + id + '">' + (b.paymentStatus === "已收款" ? "✏️ 修改結帳" : "💳 結帳／記帳") + "</button>");
+          html.push('<button type="button" class="btn btn-outline btn-sm" data-bk-repeat="' + id + '">🔁 重複補單</button>');
           html.push('<button type="button" class="btn btn-danger btn-sm" data-bk-act="staff_cancel_booking" data-bk-id="' + id + '" data-bk-st="' + st + '">取消預約</button>');
         } else {
           html.push('<button type="button" class="btn btn-outline btn-sm" data-bk-act="staff_confirm_custom" data-bk-id="' + id + '" data-bk-st="' + st + '">改約其他時段</button>');
@@ -276,6 +278,24 @@
         const recordId = btn.getAttribute("data-bk-checkout");
         const bk = list.find(function (x) { return x.recordId === recordId; });
         if (bk) openCheckoutModal(bk, data);
+      });
+    });
+    mainEl.querySelectorAll("[data-bk-repeat]").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        const recordId = btn.getAttribute("data-bk-repeat");
+        const bk = list.find(function (x) { return x.recordId === recordId; });
+        if (bk) {
+          openQuickBookingModal(data, {
+            phone: bk.phone || "",
+            petName: bk.petName || "",
+            service: bk.service || "",
+            groomer: bk.groomer || "",
+            visitType: bk.visitType || "包月",
+            date: shiftIsoDate(bk.date || api.todayIsoTaipei(0), 7),
+            time: bk.time || "14:00",
+            note: bk.customerNote || ""
+          });
+        }
       });
     });
     mainEl.querySelectorAll("[data-wish-confirm]").forEach(function (btn) {
@@ -540,26 +560,14 @@
       '  <div id="bsAddonList"></div>' +
       "</div>" +
       '<div class="card">' +
-      '  <h2 class="card-title">📋 店內名單與分類標籤（試算表同步）</h2>' +
+      '  <h2 class="card-title">📋 店內名單設定（試算表同步）</h2>' +
       '  <div class="form-group">' +
       '    <label class="form-label" for="bsGroomers">美容師名單（頓號或逗號分隔）</label>' +
       '    <input class="form-input" id="bsGroomers" type="text" value="' + api.escapeHtml(form.groomersText) + '">' +
       "  </div>" +
-      '  <div class="form-group">' +
+      '  <div class="form-group" style="margin-bottom:0;">' +
       '    <label class="form-label" for="bsPayMethods">結帳收款方式（頓號或逗號分隔）</label>' +
       '    <input class="form-input" id="bsPayMethods" type="text" value="' + api.escapeHtml(form.paymentMethodsText) + '">' +
-      "  </div>" +
-      '  <div class="form-group">' +
-      '    <label class="form-label" for="bsMedTags">毛孩病歷分類標籤（頓號或逗號分隔）</label>' +
-      '    <input class="form-input" id="bsMedTags" type="text" value="' + api.escapeHtml(form.medicalTagsText) + '">' +
-      "  </div>" +
-      '  <div class="form-group">' +
-      '    <label class="form-label" for="bsPersOpts">顧客單「個性描述」選項（頓號或逗號分隔）</label>' +
-      '    <input class="form-input" id="bsPersOpts" type="text" value="' + api.escapeHtml(form.personalityOptsText) + '">' +
-      "  </div>" +
-      '  <div class="form-group" style="margin-bottom:0;">' +
-      '    <label class="form-label" for="bsHealthOpts">顧客單「健康與病史」選項（頓號或逗號分隔）</label>' +
-      '    <input class="form-input" id="bsHealthOpts" type="text" value="' + api.escapeHtml(form.healthOptsText) + '">' +
       "  </div>" +
       "</div>" +
       '<button type="button" class="btn btn-primary btn-block" id="btnBsSave" style="margin-bottom:16px;">儲存全部設定</button>';
@@ -870,9 +878,6 @@
       };
       const cleanGroomers = splitTags("bsGroomers");
       const cleanPayMethods = splitTags("bsPayMethods");
-      const cleanMedTags = splitTags("bsMedTags");
-      const cleanPersOpts = splitTags("bsPersOpts");
-      const cleanHealthOpts = splitTags("bsHealthOpts");
 
       const closedLabels = dayOrder.filter(function (d) { return form.weeklyDefaults[d.k] === "closed" || !(form.businessHours[d.k] || []).length; }).map(function (d) { return d.label; });
       const bookedLabels = dayOrder.filter(function (d) { return form.weeklyDefaults[d.k] === "booked"; }).map(function (d) { return d.label; });
@@ -897,8 +902,7 @@
           daysAhead: Number(daysAhead), minNoticeHours: Number(minNotice),
           businessHours: form.businessHours, weeklyDefaults: form.weeklyDefaults, serviceCatalog: cleanServices,
           addonCatalog: cleanAddons, groomers: cleanGroomers,
-          paymentMethods: cleanPayMethods, medicalTags: cleanMedTags,
-          personalityOptions: cleanPersOpts, healthOptions: cleanHealthOpts
+          paymentMethods: cleanPayMethods
         }
       }, authCtx);
       if (!res || !res.ok) {
@@ -3136,10 +3140,44 @@
     });
   }
 
-  function openQuickBookingModal(data) {
+  function buildRepeatDates(baseDate, mode, count) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(baseDate || "")) return [];
+    const n = Math.max(1, Math.min(24, Number(count) || 1));
+    if (mode === "none" || n === 1) return [baseDate];
+    const parts = baseDate.split("-").map(Number);
+    const y = parts[0], m = parts[1], d = parts[2];
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      if (mode === "weekly") {
+        out.push(shiftIsoDate(baseDate, i * 7));
+      } else if (mode === "biweekly") {
+        out.push(shiftIsoDate(baseDate, i * 14));
+      } else if (mode === "monthly") {
+        const tmIdx = (m - 1) + i;
+        const ty = y + Math.floor(tmIdx / 12);
+        const tm = (tmIdx % 12) + 1;
+        const maxDay = new Date(Date.UTC(ty, tm, 0)).getUTCDate();
+        const td = Math.min(d, maxDay);
+        out.push(String(ty) + "-" + String(tm).padStart(2, "0") + "-" + String(td).padStart(2, "0"));
+      }
+    }
+    return out;
+  }
+
+  function weekdayZh(iso) {
+    const ms = Date.parse(iso + "T12:00:00Z");
+    if (isNaN(ms)) return "";
+    return ["日", "一", "二", "三", "四", "五", "六"][new Date(ms).getUTCDay()];
+  }
+
+  function openQuickBookingModal(data, preset) {
+    const pre = preset || {};
     const services = Array.isArray(data && data.serviceCatalog) && data.serviceCatalog.length
       ? data.serviceCatalog : [{ name: "基礎洗澡" }, { name: "日常洗護" }, { name: "全身造型大美容" }];
     const groomers = Array.isArray(data && data.groomers) && data.groomers.length ? data.groomers : ["沙沙", "史丹利"];
+    const initDate = pre.date || api.todayIsoTaipei(0);
+    const initTime = pre.time || "14:00";
+    const initVisitType = pre.visitType === "包月" ? "包月" : "單次";
     openSheetModal("＋ 快速補單（對話轉工作卡）", function (bodyEl, closeFn) {
       bodyEl.innerHTML =
         '<div class="form-group">' +
@@ -3150,24 +3188,45 @@
         "  </div>" +
         "</div>" +
         '<div class="form-group">' +
-        '  <label class="form-label">飼主手機號碼</label>' +
+        '  <label class="form-label">搜尋毛孩名字、飼主或手機（支援後三碼）</label>' +
         '  <div style="display:flex;gap:6px;">' +
-        '    <input class="form-input" id="qbPhone" type="tel" inputmode="tel" placeholder="0912345678">' +
+        '    <input class="form-input" id="qbSearch" type="text" value="' + api.escapeHtml(pre.phone || "") + '" placeholder="輸入毛孩名字（如 奶茶）或手機後三碼">' +
         '    <button type="button" class="btn btn-secondary btn-sm" id="qbLookupBtn">帶出毛孩</button>' +
         "  </div>" +
         "</div>" +
         '<div class="form-group" id="qbPetWrap"></div>' +
         '<div style="display:flex;gap:8px;margin-bottom:10px;">' +
-        '  <div style="flex:1;"><label class="form-label">日期</label><input class="form-input" id="qbDate" type="date" value="' + api.escapeHtml(api.todayIsoTaipei(0)) + '"></div>' +
-        '  <div style="flex:1;"><label class="form-label">時段</label><input class="form-input" id="qbTime" type="time" value="14:00"></div>' +
+        '  <div style="flex:1;"><label class="form-label">日期</label><input class="form-input" id="qbDate" type="date" value="' + api.escapeHtml(initDate) + '"></div>' +
+        '  <div style="flex:1;"><label class="form-label">時段</label><input class="form-input" id="qbTime" type="time" value="' + api.escapeHtml(initTime) + '"></div>' +
         "</div>" +
         '<div style="display:flex;gap:8px;margin-bottom:10px;">' +
-        '  <div style="flex:1;"><label class="form-label">服務項目</label><select class="form-input" id="qbService">' + services.map(function (s) { return '<option value="' + api.escapeHtml(s.name) + '">' + api.escapeHtml(s.name) + "</option>"; }).join("") + "</select></div>" +
-        '  <div style="flex:1;"><label class="form-label">美容師</label><select class="form-input" id="qbGroomer">' + groomers.map(function (g) { return '<option value="' + api.escapeHtml(g) + '">' + api.escapeHtml(g) + "</option>"; }).join("") + "</select></div>" +
+        '  <div style="flex:1;"><label class="form-label">服務項目</label><select class="form-input" id="qbService">' + services.map(function (s) {
+          return '<option value="' + api.escapeHtml(s.name) + '"' + (pre.service === s.name ? " selected" : "") + ">" + api.escapeHtml(s.name) + "</option>";
+        }).join("") + "</select></div>" +
+        '  <div style="flex:1;"><label class="form-label">美容師</label><select class="form-input" id="qbGroomer">' + groomers.map(function (g) {
+          return '<option value="' + api.escapeHtml(g) + '"' + (pre.groomer === g ? " selected" : "") + ">" + api.escapeHtml(g) + "</option>";
+        }).join("") + "</select></div>" +
+        "</div>" +
+        '<div style="display:flex;gap:8px;margin-bottom:8px;">' +
+        '  <div style="flex:1;"><label class="form-label">消費型態</label><select class="form-input" id="qbVisitType"><option value="單次"' + (initVisitType !== "包月" ? " selected" : "") + '>單次</option><option value="包月"' + (initVisitType === "包月" ? " selected" : "") + ">包月</option></select></div>" +
+        '  <div style="flex:1;"><label class="form-label">重複補單（包月適用）</label><select class="form-input" id="qbRepeatMode"><option value="none">不重複（單筆）</option><option value="weekly">每週一次（+7天）</option><option value="biweekly">每兩週（+14天）</option><option value="monthly">每月一次（同日）</option></select></div>' +
+        "</div>" +
+        '<div id="qbRepeatHintWrap" style="margin-bottom:8px;"></div>' +
+        '<div class="form-group" id="qbRepeatWrap" style="display:none;background:#faf7f2;border:1px solid var(--border);border-radius:10px;padding:10px;">' +
+        '  <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">' +
+        '    <label class="form-label" style="margin:0;">重複次數</label>' +
+        '    <select class="form-input" id="qbRepeatCount" style="width:auto;min-width:110px;padding:6px 10px;">' +
+        [2, 3, 4, 6, 8, 12].map(function (n) {
+          return '<option value="' + n + '"' + (n === 4 ? " selected" : "") + ">共 " + n + " 次</option>";
+        }).join("") +
+        "    </select>" +
+        "  </div>" +
+        '  <div class="field-hint" style="margin:0 0 6px;">可取消勾選公休或不需要的日期：</div>' +
+        '  <div class="chips-grid" id="qbRepeatDates"></div>' +
         "</div>" +
         '<div class="form-group">' +
         '  <label class="form-label">備註</label>' +
-        '  <input class="form-input" id="qbNote" type="text" placeholder="對話約定事項…">' +
+        '  <input class="form-input" id="qbNote" type="text" value="' + api.escapeHtml(pre.note || "") + '" placeholder="對話約定事項…">' +
         "</div>" +
         '<label style="display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:14px;">' +
         '  <input type="checkbox" id="qbSyncCal" checked> 建立時同步寫入 Google 行事曆' +
@@ -3177,33 +3236,164 @@
         '  <button type="button" class="btn btn-primary" id="qbSubmit">建立工作卡</button>' +
         "</div>";
 
-      let foundPets = [];
-      const lookupPets = async function () {
-        const phone = String(document.getElementById("qbPhone").value || "").trim();
-        if (!phone) return api.showToast("請先輸入手機號碼");
-        const wrap = document.getElementById("qbPetWrap");
-        wrap.innerHTML = '<p class="muted" style="margin:0;">查詢中…</p>';
-        const res = await api.apiPost("staff_customer", { phone: phone }, authCtx);
-        if (!res || !res.ok || !res.pets || !res.pets.length) {
-          foundPets = [];
-          wrap.innerHTML = '<p class="muted" style="margin:0;color:var(--red);">找不到此電話的毛孩檔案，請確認電話或先建立顧客單</p>';
+      let selectedPhone = "";
+      let matchedCustomers = [];
+      let lastKeyword = "";
+
+      const updateSubmitLabel = function () {
+        const submitBtn = document.getElementById("qbSubmit");
+        if (!submitBtn || submitBtn.disabled) return;
+        const mode = document.getElementById("qbRepeatMode").value;
+        if (mode === "none") {
+          submitBtn.textContent = "建立工作卡";
           return;
         }
-        foundPets = res.pets;
+        const checkedCount = bodyEl.querySelectorAll("[data-qb-rdate]:checked").length;
+        submitBtn.textContent = checkedCount > 1 ? ("一次建立 " + checkedCount + " 筆工作卡") : "建立工作卡";
+      };
+
+      const renderRepeatPreview = function () {
+        const mode = document.getElementById("qbRepeatMode").value;
+        const visitType = document.getElementById("qbVisitType").value;
+        const hintWrap = document.getElementById("qbRepeatHintWrap");
+        const repeatWrap = document.getElementById("qbRepeatWrap");
+        if (visitType === "包月" && mode === "none") {
+          hintWrap.innerHTML = '<button type="button" class="chip chip-sm" id="qbPresetMonthly">💡 套用包月固定週期（每週 × 4 次）</button>';
+          const presetBtn = document.getElementById("qbPresetMonthly");
+          if (presetBtn) {
+            presetBtn.addEventListener("click", function () {
+              document.getElementById("qbRepeatMode").value = "weekly";
+              document.getElementById("qbRepeatCount").value = "4";
+              renderRepeatPreview();
+            });
+          }
+        } else {
+          hintWrap.innerHTML = "";
+        }
+        if (mode === "none") {
+          repeatWrap.style.display = "none";
+          updateSubmitLabel();
+          return;
+        }
+        repeatWrap.style.display = "block";
+        const baseDate = document.getElementById("qbDate").value || api.todayIsoTaipei(0);
+        const count = Number(document.getElementById("qbRepeatCount").value || 4);
+        const dates = buildRepeatDates(baseDate, mode, count);
+        const datesEl = document.getElementById("qbRepeatDates");
+        datesEl.innerHTML = dates.map(function (d) {
+          const shortD = d.slice(5).replace("-", "/");
+          const wd = weekdayZh(d);
+          return '<label class="chip chip-sm" style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" data-qb-rdate="' + api.escapeHtml(d) + '" checked> ' + api.escapeHtml(shortD + " (" + wd + ")") + "</label>";
+        }).join("");
+        datesEl.querySelectorAll("[data-qb-rdate]").forEach(function (cb) {
+          cb.addEventListener("change", updateSubmitLabel);
+        });
+        updateSubmitLabel();
+      };
+
+      document.getElementById("qbVisitType").addEventListener("change", renderRepeatPreview);
+      document.getElementById("qbRepeatMode").addEventListener("change", renderRepeatPreview);
+      document.getElementById("qbRepeatCount").addEventListener("change", renderRepeatPreview);
+      document.getElementById("qbDate").addEventListener("change", renderRepeatPreview);
+      renderRepeatPreview();
+
+      const selectCustomer = function (cust, kw, allowBackToList) {
+        selectedPhone = cust.phone || "";
+        const wrap = document.getElementById("qbPetWrap");
+        const activePets = (cust.pets || []).filter(function (p) { return p.status !== "已封存"; });
+        const petsList = activePets.length ? activePets : (cust.pets || []);
+        if (!petsList.length) {
+          wrap.innerHTML = '<p class="muted" style="margin:0;color:var(--red);">此飼主目前沒有毛孩檔案，請先建立顧客單</p>';
+          return;
+        }
+        const kwLower = String(kw || "").trim().toLowerCase();
+        const prePetLower = String(pre.petName || "").trim().toLowerCase();
+        const hasPetHit = kwLower && petsList.some(function (p) {
+          return String(p.name || "").toLowerCase().includes(kwLower);
+        });
+        const hasPresetHit = prePetLower && petsList.some(function (p) {
+          return prePetLower.includes(String(p.name || "").toLowerCase()) && String(p.name || "").trim();
+        });
         wrap.innerHTML =
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;flex-wrap:wrap;">' +
+          '  <span class="pill" style="background:#f0fdf4;color:#166534;">✅ ' + api.escapeHtml((cust.name || "飼主") + "（" + selectedPhone + "）") + "</span>" +
+          (allowBackToList ? '<button type="button" class="btn btn-outline btn-sm" id="qbBackToCustList">重選飼主</button>' : "") +
+          "</div>" +
           '<label class="form-label">選擇毛孩（可複選）</label>' +
           '<div class="chips-grid">' +
-          foundPets.map(function (p, i) {
-            return '<label class="chip chip-sm" style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" data-qb-pet="' + api.escapeHtml(p.petId) + '"' + (i === 0 ? " checked" : "") + "> " + api.escapeHtml(p.name) + "</label>";
+          petsList.map(function (p, i) {
+            const pLower = String(p.name || "").toLowerCase();
+            let checked = false;
+            if (hasPetHit) checked = pLower.includes(kwLower);
+            else if (hasPresetHit) checked = Boolean(pLower && prePetLower.includes(pLower));
+            else checked = (i === 0);
+            return '<label class="chip chip-sm" style="display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" data-qb-pet="' + api.escapeHtml(p.petId) + '"' + (checked ? " checked" : "") + "> " + api.escapeHtml(p.name) + (p.breed ? "（" + api.escapeHtml(p.breed) + "）" : "") + "</label>";
           }).join("") +
           "</div>";
+        const backBtn = document.getElementById("qbBackToCustList");
+        if (backBtn) {
+          backBtn.addEventListener("click", function () { renderCustomerChoices(matchedCustomers, kw); });
+        }
+      };
+
+      const renderCustomerChoices = function (customers, kw) {
+        selectedPhone = "";
+        const wrap = document.getElementById("qbPetWrap");
+        wrap.innerHTML =
+          '<label class="form-label">找到 ' + customers.length + ' 筆符合，請先點選飼主：</label>' +
+          '<div style="display:flex;flex-direction:column;gap:6px;">' +
+          customers.map(function (c, idx) {
+            const petNames = (c.pets || []).map(function (p) { return p.name; }).filter(Boolean).join("、");
+            return (
+              '<button type="button" class="btn btn-outline btn-sm" style="justify-content:space-between;text-align:left;" data-qb-cust-idx="' + idx + '">' +
+              "  <span><strong>" + api.escapeHtml(c.name || "飼主") + "</strong>・" + api.escapeHtml(c.phone || "") + "</span>" +
+              '  <span class="muted">🐾 ' + api.escapeHtml(petNames || "無毛孩") + "</span>" +
+              "</button>"
+            );
+          }).join("") +
+          "</div>";
+        wrap.querySelectorAll("[data-qb-cust-idx]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const idx = Number(btn.getAttribute("data-qb-cust-idx"));
+            if (customers[idx]) selectCustomer(customers[idx], kw, true);
+          });
+        });
+      };
+
+      const lookupPets = async function () {
+        const kw = String(document.getElementById("qbSearch").value || "").trim();
+        if (!kw) return api.showToast("請先輸入毛孩名字、飼主或手機／後三碼");
+        lastKeyword = kw;
+        selectedPhone = "";
+        const wrap = document.getElementById("qbPetWrap");
+        wrap.innerHTML = '<p class="muted" style="margin:0;">查詢中…</p>';
+        const res = await api.apiPost("staff_search", { keyword: kw }, authCtx);
+        const customers = (res && res.ok && Array.isArray(res.customers)) ? res.customers : [];
+        matchedCustomers = customers;
+        if (!customers.length) {
+          wrap.innerHTML = '<p class="muted" style="margin:0;color:var(--red);">找不到符合「' + api.escapeHtml(kw) + '」的毛孩或飼主，請確認名字或手機後三碼</p>';
+          return;
+        }
+        if (customers.length === 1) {
+          selectCustomer(customers[0], kw, false);
+        } else {
+          renderCustomerChoices(customers, kw);
+        }
       };
 
       document.getElementById("qbLookupBtn").addEventListener("click", lookupPets);
+      document.getElementById("qbSearch").addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          lookupPets();
+        }
+      });
+      if (pre.phone) lookupPets();
+
       document.getElementById("qbParseBtn").addEventListener("click", function () {
         const txt = String(document.getElementById("qbParseText").value || "");
         const pm = txt.match(/09\d{8}/);
-        if (pm) document.getElementById("qbPhone").value = pm[0];
+        if (pm) document.getElementById("qbSearch").value = pm[0];
         const dm = txt.match(/(\d{4})[-/](\d{1,2})[-/](\d{1,2})/) || txt.match(/(\d{1,2})[-/](\d{1,2})/);
         if (dm) {
           const yr = dm.length === 4 ? dm[1] : String(new Date().getFullYear());
@@ -3214,36 +3404,48 @@
         const tm = txt.match(/(\d{1,2}):(\d{2})/);
         if (tm) document.getElementById("qbTime").value = tm[1].padStart(2, "0") + ":" + tm[2];
         document.getElementById("qbNote").value = txt.replace(/\s+/g, " ").trim().slice(0, 120);
+        renderRepeatPreview();
         if (pm) lookupPets();
         api.showToast("已自動解析對話欄位");
       });
       document.getElementById("qbCancel").addEventListener("click", closeFn);
       document.getElementById("qbSubmit").addEventListener("click", async function () {
-        const phone = String(document.getElementById("qbPhone").value || "").trim();
         const petIds = [];
         bodyEl.querySelectorAll("[data-qb-pet]:checked").forEach(function (cb) {
           petIds.push(cb.getAttribute("data-qb-pet"));
         });
-        if (!petIds.length) return api.showToast("請先帶出並勾選至少一隻毛孩");
+        if (!selectedPhone || !petIds.length) return api.showToast("請先帶出並勾選至少一隻毛孩");
+        const mode = document.getElementById("qbRepeatMode").value;
+        let dates = [document.getElementById("qbDate").value];
+        if (mode !== "none") {
+          dates = [];
+          bodyEl.querySelectorAll("[data-qb-rdate]:checked").forEach(function (cb) {
+            dates.push(cb.getAttribute("data-qb-rdate"));
+          });
+        }
+        if (!dates.length) return api.showToast("請至少勾選 1 個預約日期");
         const btn = document.getElementById("qbSubmit");
         btn.disabled = true;
         btn.textContent = "建立中…";
         const res = await api.apiPost("staff_quick_booking", {
-          phone: phone,
+          phone: selectedPhone,
           petIds: petIds,
-          date: document.getElementById("qbDate").value,
+          date: dates[0],
+          dates: dates,
           time: document.getElementById("qbTime").value,
           service: document.getElementById("qbService").value,
           groomer: document.getElementById("qbGroomer").value,
+          visitType: document.getElementById("qbVisitType").value,
           note: document.getElementById("qbNote").value,
           syncCalendar: document.getElementById("qbSyncCal").checked
         }, authCtx);
         if (!res || !res.ok) {
           btn.disabled = false;
-          btn.textContent = "建立工作卡";
+          updateSubmitLabel();
           return api.showToast(api.errorText(res && res.error, res && res.message));
         }
-        api.showToast("✅ 工作卡已建立！");
+        const createdCount = res.count || (Array.isArray(res.bookings) ? res.bookings.length : 1);
+        api.showToast(createdCount > 1 ? ("✅ 已一次建立 " + createdCount + " 筆工作卡！") : "✅ 工作卡已建立！");
         closeFn();
         loadBookings();
       });
