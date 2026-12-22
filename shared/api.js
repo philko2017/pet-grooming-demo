@@ -193,8 +193,16 @@
             formPhone: "0922111222",
             formOwnerName: "林大偉",
             formPetName: "麻糬",
-            formBreed: "英短",
-            sourceLineId: "U_NEW_LINE_009",
+            formBreed: "柴犬",
+            sourceLineId: "U_OTHER_1",
+            sourceLineDisplayName: "David Lin",
+            existingCustomer: {
+              phone: "0922111222",
+              name: "林先生",
+              lineDisplayName: "",
+              lineId: "",
+              pets: [{ petId: "P-0009", name: "麻糬", species: "犬", breed: "柴犬" }]
+            },
             status: "待處理"
           }
         ],
@@ -419,6 +427,8 @@
         {
           phone: "0912345678",
           name: "陳小美",
+          lineDisplayName: "Mei Chen",
+          lineId: "mei0912",
           hasAlert: Boolean(st.profile.owner.alert),
           lastUpdated: st.profile.today + " 14:00",
           pets: st.profile.pets.map(function (p) {
@@ -428,6 +438,8 @@
         {
           phone: "0987654321",
           name: "林先生",
+          lineDisplayName: "Eric Lin",
+          lineId: "",
           hasAlert: false,
           lastUpdated: st.profile.today + " 11:00",
           pets: [
@@ -436,11 +448,8 @@
         }
       ];
       const matched = !kw ? allCusts : allCusts.filter(function (c) {
-        if (c.name.toLowerCase().indexOf(kw) !== -1) return true;
-        if (kwDigits && c.phone.indexOf(kwDigits) !== -1) return true;
-        return (c.pets || []).some(function (p) {
-          return (p.name + " " + p.breed).toLowerCase().indexOf(kw) !== -1;
-        });
+        const hay = [c.name, c.lineDisplayName, c.lineId, c.phone].concat((c.pets || []).map(function (p) { return p.name + " " + p.breed; })).join(" ").toLowerCase();
+        return kw.split(/\s+/).filter(Boolean).every(function (tk) { return hay.indexOf(tk) !== -1; });
       });
       return Promise.resolve({
         ok: true,
@@ -457,6 +466,8 @@
           alert: st.profile.owner.alert,
           preference: st.profile.owner.preference,
           lineUserId: "U_CUST_A",
+          lineDisplayName: "Mei Chen",
+          lineId: st.profile.owner.lineId || "",
           note: st.profile.owner.note,
           staffNote: st.profile.owner.staffNote
         },
@@ -909,7 +920,7 @@
       if (!st.mockBookingSettings) {
         st.mockBookingSettings = {
           deposit: 0, deadlineHours: 24, bankAccount: "",
-          needShopConfirm: true, notifyStaff: true,
+          needShopConfirm: true, notifyStaff: true, notifyCustomerOnWishExpire: true,
           weeklyDefaults: { "0": "open", "1": "closed", "2": "open", "3": "open", "4": "open", "5": "open", "6": "open" }
         };
       }
@@ -1233,7 +1244,8 @@
     const send = async function (retryLeft) {
       const body = Object.assign({}, params || {}, {
         action: action,
-        idToken: authCtx && authCtx.idToken ? authCtx.idToken : ""
+        idToken: authCtx && authCtx.idToken ? authCtx.idToken : "",
+        lineDisplayName: authCtx && authCtx.displayName ? authCtx.displayName : ""
       });
       // 使用 text/plain 避開 CORS preflight
       const resp = await fetchWithTimeout(apiUrl, {

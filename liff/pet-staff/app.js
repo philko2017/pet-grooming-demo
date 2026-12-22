@@ -54,6 +54,26 @@
     return new Date(ms).toISOString().slice(0, 10);
   }
 
+  function formatPhoneLast3Html(phone) {
+    const raw = String(phone || "").trim();
+    if (!raw) return "—";
+    if (raw.length <= 3) return "<strong>" + api.escapeHtml(raw) + "</strong>";
+    const head = raw.slice(0, raw.length - 3);
+    const tail = raw.slice(-3);
+    return api.escapeHtml(head) + '<strong style="color:#7c4a1d;text-decoration:underline;text-underline-offset:2px;">' + api.escapeHtml(tail) + "</strong>";
+  }
+
+  function formatLineDisplayPill(c) {
+    if (!c) return "";
+    if (c.lineDisplayName) {
+      return '<span class="pill" style="background:#e8f5e9;color:#1b5e20;font-size:11.5px;">LINE：' + api.escapeHtml(c.lineDisplayName) + "</span>";
+    }
+    if (c.lineId) {
+      return '<span class="pill" style="font-size:11.5px;">LINE ID：' + api.escapeHtml(c.lineId) + "</span>";
+    }
+    return "";
+  }
+
   function renderLoading() {
     mainEl.innerHTML =
       '<div class="skeleton"></div>' +
@@ -446,6 +466,7 @@
       bankAccount: "",
       needShopConfirm: true,
       notifyStaff: cur.notifyStaff !== false,
+      notifyCustomerOnWishExpire: cur.notifyCustomerOnWishExpire !== false,
       stepMin: String(cur.stepMin || 60),
       capacity: String(cur.capacity || 2),
       daysAhead: String(cur.daysAhead || 30),
@@ -510,8 +531,11 @@
       '  <div class="form-group">' +
       '    <label class="form-label">允許客戶在「我的紀錄」自行編修資料</label>' + yesNo("allowClientEdit", cur.allowClientEdit !== false) +
       "  </div>" +
-      '  <div class="form-group" style="margin-bottom:0;">' +
+      '  <div class="form-group">' +
       '    <label class="form-label">有新許願單時用 LINE 通知店家嗎？</label>' + yesNo("notifyStaff", form.notifyStaff) +
+      "  </div>" +
+      '  <div class="form-group" style="margin-bottom:0;">' +
+      '    <label class="form-label">許願單過期自動結案時，發 LINE 訊息給客人嗎？</label>' + yesNo("notifyCustomerOnWishExpire", form.notifyCustomerOnWishExpire) +
       "  </div>" +
       "</div>" +
       '<div class="card">' +
@@ -898,6 +922,7 @@
         settings: {
           deposit: deposit, deadlineHours: hours, bankAccount: bank,
           needShopConfirm: form.needShopConfirm, notifyStaff: form.notifyStaff,
+          notifyCustomerOnWishExpire: form.notifyCustomerOnWishExpire,
           stepMin: Number(stepMin), capacity: Number(capacity),
           daysAhead: Number(daysAhead), minNoticeHours: Number(minNotice),
           businessHours: form.businessHours, weeklyDefaults: form.weeklyDefaults, serviceCatalog: cleanServices,
@@ -1047,9 +1072,9 @@
             "</div></div>"
           : "") +
         '<div class="form-group">' +
-        '  <label class="form-label">搜尋顧客或輸入完整電話</label>' +
+        '  <label class="form-label">搜尋毛孩名字、LINE 名稱、飼主或手機末三碼</label>' +
         '  <div style="display:flex;gap:8px;">' +
-        '    <input class="form-input" id="inLinkSearch" placeholder="輸入名字、毛孩或電話">' +
+        '    <input class="form-input" id="inLinkSearch" placeholder="輸入毛孩名、LINE 名稱或末三碼">' +
         '    <button type="button" class="btn btn-secondary" id="btnLinkSearch">查</button>' +
         "  </div>" +
         "</div>" +
@@ -1080,9 +1105,14 @@
           return;
         }
         box.innerHTML = res.customers.map(function (c) {
+          const petNames = (c.pets || []).map(function (p) { return p.name; }).filter(Boolean).join("、");
+          const linePill = formatLineDisplayPill(c);
           return (
-            '<div class="card" style="padding:10px;display:flex;justify-content:space-between;align-items:center;">' +
-            "  <div><strong>" + api.escapeHtml(c.name) + '</strong> <span class="muted">' + api.escapeHtml(c.phone) + "</span></div>" +
+            '<div class="card" style="padding:10px;display:flex;justify-content:space-between;align-items:center;gap:8px;">' +
+            '  <div>' +
+            '    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;"><strong>' + api.escapeHtml(c.name) + "</strong>" + linePill + "</div>" +
+            '    <div class="muted" style="font-size:13px;">📞 ' + formatPhoneLast3Html(c.phone) + (petNames ? ("｜🐾 " + api.escapeHtml(petNames)) : "") + "</div>" +
+            "  </div>" +
             '  <button type="button" class="btn btn-primary btn-sm" data-assign-phone="' + api.escapeHtml(c.phone) + '">選擇</button>' +
             "</div>"
           );
@@ -1107,7 +1137,7 @@
     html.push(
       '<div class="card">' +
       '  <div style="display:flex;gap:8px;margin-bottom:8px;">' +
-      '    <input class="form-input" id="inStaffKeyword" placeholder="搜尋電話後幾碼、飼主或寵物名" value="' + api.escapeHtml(searchKeyword) + '">' +
+      '    <input class="form-input" id="inStaffKeyword" placeholder="搜尋毛孩名字、LINE 名稱、飼主或手機末三碼" value="' + api.escapeHtml(searchKeyword) + '">' +
       '    <button type="button" class="btn btn-primary" id="btnDoSearch">搜尋</button>' +
       "  </div>" +
       '  <button type="button" class="btn btn-outline btn-sm btn-block" id="btnViewFamilies">👨‍👩‍👧‍👦 查看「家庭 ↔ 毛孩」雙向清單（B 版內部備註）</button>' +
@@ -1116,25 +1146,33 @@
     if (loading) {
       html.push('<div class="skeleton"></div>');
     } else if (!customers || customers.length === 0) {
-      html.push('<div class="card" style="text-align:center;padding:24px 12px;"><p class="muted" style="margin:0;">找不到符合的顧客，請確認電話或名字喔！</p></div>');
+      html.push('<div class="card" style="text-align:center;padding:24px 12px;"><p class="muted" style="margin:0;">找不到符合的顧客，請確認毛孩名字、LINE 名稱或手機末三碼喔！</p></div>');
     } else {
       if (total > customers.length) {
         html.push('<p class="muted" style="margin:0 0 8px;">僅顯示前 ' + customers.length + " 筆（共 " + total + " 筆），建議輸入更精確關鍵字。</p>");
       }
+      const kwNorm = searchKeyword.trim().toLowerCase();
       customers.forEach(function (c) {
+        const linePill = formatLineDisplayPill(c);
         html.push('<div class="card">');
         html.push(
-          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
-          '  <span>' + (c.hasAlert ? '<span class="pill pill-red" style="margin-right:4px;">警示</span>' : "") + "<strong>" + api.escapeHtml(c.name) + "</strong></span>" +
+          '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;">' +
+          '  <span style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">' + (c.hasAlert ? '<span class="pill pill-red">警示</span>' : "") + "<strong>" + api.escapeHtml(c.name) + "</strong>" + linePill + "</span>" +
           '  <button type="button" class="btn btn-outline btn-sm" data-open-cust="' + api.escapeHtml(c.phone) + '">顧客卡 ›</button>' +
           "</div>" +
-          '<div class="muted" style="margin-bottom:8px;">📞 ' + api.escapeHtml(c.phone) + "</div>"
+          '<div class="muted" style="margin-bottom:8px;">📞 ' + formatPhoneLast3Html(c.phone) + "</div>"
         );
         if (c.pets && c.pets.length) {
+          const sortedPets = kwNorm ? c.pets.slice().sort(function (a, b) {
+            const ah = String(a.name || "").toLowerCase().includes(kwNorm) ? 0 : 1;
+            const bh = String(b.name || "").toLowerCase().includes(kwNorm) ? 0 : 1;
+            return ah - bh;
+          }) : c.pets;
           html.push('<div class="chips-grid">');
-          c.pets.forEach(function (p) {
+          sortedPets.forEach(function (p) {
+            const petHit = kwNorm && String(p.name || "").toLowerCase().includes(kwNorm);
             html.push(
-              '<button type="button" class="chip chip-sm" data-open-pet="' + api.escapeHtml(p.petId) + '" data-from-phone="' + api.escapeHtml(c.phone) + '">' +
+              '<button type="button" class="chip chip-sm' + (petHit ? " selected" : "") + '" data-open-pet="' + api.escapeHtml(p.petId) + '" data-from-phone="' + api.escapeHtml(c.phone) + '">' +
               "🐾 " + api.escapeHtml(p.name) + (p.breed ? "（" + api.escapeHtml(p.breed) + "）" : "") +
               "</button>"
             );
@@ -1254,7 +1292,8 @@
       "</div>"
     );
     html.push(
-      '<div class="summary-row"><span class="summary-k">電話</span><span class="summary-v">' + api.escapeHtml(c.phone) + "</span></div>" +
+      '<div class="summary-row"><span class="summary-k">電話</span><span class="summary-v">' + formatPhoneLast3Html(c.phone) + "</span></div>" +
+      (c.lineDisplayName ? '<div class="summary-row"><span class="summary-k">LINE 顯示名稱</span><span class="summary-v">' + api.escapeHtml(c.lineDisplayName) + "</span></div>" : "") +
       '<div class="summary-row"><span class="summary-k">LINE 綁定</span><span class="summary-v">' + (c.lineUserId ? '<span class="pill pill-green">已綁定</span>' : '<span class="pill pill-amber">未綁定</span>') + "</span></div>" +
       '<div class="summary-row"><span class="summary-k">偏好</span><span class="summary-v" style="white-space:pre-line;">' + api.escapeHtml(c.preference || "無") + "</span></div>" +
       '<div class="summary-row"><span class="summary-k">飼主備註</span><span class="summary-v" style="white-space:pre-line;">' + api.escapeHtml(c.note || "無") + "</span></div>" +
@@ -1681,6 +1720,7 @@
       items.forEach(function (it) {
         const isPending = it.status === "待處理";
         const isBind = it.reason === "首次綁定待確認" || it.reason === "同電話不同 LINE 帳號";
+        const ex = it.existingCustomer;
         html.push('<div class="card">');
         html.push(
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">' +
@@ -1688,9 +1728,14 @@
           '  <span class="pill ' + (isPending ? "pill-red" : "pill-green") + '">' + api.escapeHtml(it.status) + "</span>" +
           "</div>" +
           '<div style="font-size:14px;">' +
-          "  <div>表單電話：" + api.escapeHtml(it.formPhone || "—") + "</div>" +
+          "  <div>表單電話：" + formatPhoneLast3Html(it.formPhone) + "</div>" +
           "  <div>飼主／毛孩：" + api.escapeHtml(it.formOwnerName || "—") + " ／ " + api.escapeHtml(it.formPetName || "—") + (it.formBreed ? "（" + api.escapeHtml(it.formBreed) + "）" : "") + "</div>" +
+          (it.sourceLineDisplayName ? ('  <div>來源 LINE 名稱：<span class="pill" style="background:#e8f5e9;color:#1b5e20;font-size:11.5px;">' + api.escapeHtml(it.sourceLineDisplayName) + "</span></div>") : "") +
           (it.recordId ? '<div class="muted">關聯紀錄：' + api.escapeHtml(it.recordId) + "</div>" : "") +
+          (ex ? ('<div class="pref-box" style="margin-top:6px;font-size:12.5px;"><strong>系統內同電話顧客：</strong>' + api.escapeHtml(ex.name || "—") +
+            (ex.lineDisplayName ? "（LINE：" + api.escapeHtml(ex.lineDisplayName) + "）" : "") +
+            (ex.pets && ex.pets.length ? "｜🐾 " + api.escapeHtml(ex.pets.map(function (p) { return p.name; }).filter(Boolean).join("、")) : "") +
+            "</div>") : "") +
           "</div>"
         );
         if (isPending) {
@@ -1735,26 +1780,138 @@
   function openResolveModal(item, mode) {
     const labelMap = { confirm_bind: "確認綁定 LINE", merge: "合併到既有顧客", create_new: "建立新顧客與毛孩" };
     openSheetModal((labelMap[mode] || "處理待確認") + "（" + item.pendingId + "）", function (bodyEl, closeFn) {
+      const ex = item.existingCustomer;
+      const defaultSearchKw = item.formPetName || item.sourceLineDisplayName || item.formPhone || "";
       bodyEl.innerHTML =
+        '<div class="pref-box" style="margin-bottom:10px;font-size:13px;">' +
+        '  <div><strong>表單送出：</strong>' + api.escapeHtml(item.formOwnerName || "—") + " ／ 🐾 " + api.escapeHtml(item.formPetName || "—") + (item.formBreed ? "（" + api.escapeHtml(item.formBreed) + "）" : "") + "</div>" +
+        (item.sourceLineDisplayName ? '  <div style="margin-top:2px;"><strong>來源 LINE 名稱：</strong>' + api.escapeHtml(item.sourceLineDisplayName) + "</div>" : "") +
+        "</div>" +
+        '<div class="form-group">' +
+        '  <label class="form-label">搜尋既有顧客（毛孩名字／LINE 名稱／手機末三碼）</label>' +
+        '  <div style="display:flex;gap:6px;">' +
+        '    <input class="form-input" id="inResSearch" type="text" value="' + api.escapeHtml(defaultSearchKw) + '" placeholder="輸入毛孩名、LINE 名稱或末三碼">' +
+        '    <button type="button" class="btn btn-secondary btn-sm" id="btnResSearch">尋找</button>' +
+        "  </div>" +
+        '  <div id="resSearchResults" style="margin-top:8px;"></div>' +
+        "</div>" +
+        '<div id="resCollisionWarn"></div>' +
         '<div class="form-group">' +
         '  <label class="form-label">目標顧客電話</label>' +
         '  <input class="form-input" id="inResPhone" type="tel" value="' + api.escapeHtml(item.formPhone || "") + '">' +
         "</div>" +
         (mode === "create_new"
           ? '<div class="form-group"><label class="form-label">飼主稱呼</label><input class="form-input" id="inResName" value="' + api.escapeHtml(item.formOwnerName || "") + '"></div>'
-          : '<div class="form-group"><label class="form-label">指定既有寵物ID（選填，留空則依規則自動處理）</label><input class="form-input" id="inResPetId" placeholder="例如：P-0001"></div>') +
+          : '<div class="form-group"><label class="form-label">指定既有寵物（可點上方顧客帶出，留空則自動處理）</label><div id="resPetPicker" style="margin-bottom:6px;"></div><input class="form-input" id="inResPetId" placeholder="例如：P-0001（選填）"></div>') +
         '<button type="button" class="btn btn-primary btn-block" id="btnConfirmResolve">送出處理</button>';
+
+      const phoneInput = document.getElementById("inResPhone");
+      const warnEl = document.getElementById("resCollisionWarn");
+      const resultsEl = document.getElementById("resSearchResults");
+      const petPickerEl = document.getElementById("resPetPicker");
+      const petIdInput = document.getElementById("inResPetId");
+
+      const updateCollisionWarn = function (matchedCust) {
+        if (mode !== "create_new") return;
+        const val = String(phoneInput.value || "").trim();
+        const hit = matchedCust || (ex && ex.phone === val ? ex : null);
+        if (hit && hit.phone === val) {
+          warnEl.innerHTML =
+            '<div class="notice-banner" style="margin-bottom:10px;font-size:12.5px;">' +
+            "⚠️ 電話 " + api.escapeHtml(val) + " 已有顧客「<strong>" + api.escapeHtml(hit.name || "—") + "</strong>」" +
+            (hit.lineDisplayName ? "（LINE：" + api.escapeHtml(hit.lineDisplayName) + "）" : "") +
+            "，若要建立另一位新顧客請改填對方手機；若為同一人請關閉改按「合併」或「確認綁定」。" +
+            "</div>";
+        } else {
+          warnEl.innerHTML = "";
+        }
+      };
+
+      const renderPetChipsForCust = function (cust) {
+        if (!petPickerEl || !petIdInput || !cust) return;
+        const pets = cust.pets || [];
+        if (!pets.length) {
+          petPickerEl.innerHTML = '<span class="muted" style="font-size:12.5px;">這位顧客目前沒有既有毛孩</span>';
+          return;
+        }
+        const curPid = String(petIdInput.value || "").trim();
+        petPickerEl.innerHTML =
+          '<div class="chips-grid">' +
+          '<button type="button" class="chip chip-sm' + (!curPid ? " selected" : "") + '" data-pick-pid="">自動依規則處理</button>' +
+          pets.map(function (p) {
+            return '<button type="button" class="chip chip-sm' + (curPid === p.petId ? " selected" : "") + '" data-pick-pid="' + api.escapeHtml(p.petId) + '">🐾 ' + api.escapeHtml(p.name) + "（" + api.escapeHtml(p.petId) + "）</button>";
+          }).join("") +
+          "</div>";
+        petPickerEl.querySelectorAll("[data-pick-pid]").forEach(function (b) {
+          b.addEventListener("click", function () {
+            petIdInput.value = b.getAttribute("data-pick-pid") || "";
+            renderPetChipsForCust(cust);
+          });
+        });
+      };
+
+      if (ex) {
+        updateCollisionWarn(ex);
+        if (mode !== "create_new") renderPetChipsForCust(ex);
+      }
+      phoneInput.addEventListener("input", function () { updateCollisionWarn(null); });
+
+      const runModalSearch = async function () {
+        const kw = String(document.getElementById("inResSearch").value || "").trim();
+        if (!kw) {
+          resultsEl.innerHTML = '<p class="muted" style="margin:0;font-size:12.5px;">請輸入毛孩名字、LINE 名稱或手機末三碼</p>';
+          return;
+        }
+        resultsEl.innerHTML = '<p class="muted" style="margin:0;font-size:12.5px;">搜尋中…</p>';
+        const res = await api.apiPost("staff_search", { keyword: kw }, authCtx);
+        const list = (res && res.ok && Array.isArray(res.customers)) ? res.customers : [];
+        if (!list.length) {
+          resultsEl.innerHTML = '<p class="muted" style="margin:0;font-size:12.5px;">找不到符合「' + api.escapeHtml(kw) + '」的既有顧客</p>';
+          return;
+        }
+        resultsEl.innerHTML =
+          '<div style="display:flex;flex-direction:column;gap:6px;max-height:190px;overflow-y:auto;">' +
+          list.slice(0, 8).map(function (c, idx) {
+            const petNames = (c.pets || []).map(function (p) { return p.name; }).filter(Boolean).join("、");
+            const linePill = formatLineDisplayPill(c);
+            return (
+              '<button type="button" class="btn btn-outline btn-sm" style="justify-content:space-between;text-align:left;gap:8px;flex-wrap:wrap;" data-res-cust="' + idx + '">' +
+              '  <span style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;"><strong>' + api.escapeHtml(c.name || "飼主") + "</strong>" + linePill + "・" + formatPhoneLast3Html(c.phone) + "</span>" +
+              '  <span class="muted" style="font-size:12px;">🐾 ' + api.escapeHtml(petNames || "無毛孩") + "</span>" +
+              "</button>"
+            );
+          }).join("") +
+          "</div>";
+        resultsEl.querySelectorAll("[data-res-cust]").forEach(function (btn) {
+          btn.addEventListener("click", function () {
+            const c = list[Number(btn.getAttribute("data-res-cust"))];
+            if (!c) return;
+            phoneInput.value = c.phone || "";
+            updateCollisionWarn(c);
+            if (mode !== "create_new") renderPetChipsForCust(c);
+            api.showToast("已帶入「" + (c.name || c.phone) + "」");
+          });
+        });
+      };
+
+      document.getElementById("btnResSearch").addEventListener("click", runModalSearch);
+      document.getElementById("inResSearch").addEventListener("keydown", function (e) {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          runModalSearch();
+        }
+      });
+      if (mode !== "create_new" && defaultSearchKw) runModalSearch();
 
       document.getElementById("btnConfirmResolve").addEventListener("click", async function () {
         const params = {
           pendingId: item.pendingId,
           resolution: mode,
-          targetPhone: document.getElementById("inResPhone").value.trim()
+          targetPhone: phoneInput.value.trim()
         };
         const nameEl = document.getElementById("inResName");
-        const petEl = document.getElementById("inResPetId");
         if (nameEl) params.newName = nameEl.value.trim();
-        if (petEl && petEl.value.trim()) params.targetPetId = petEl.value.trim();
+        if (petIdInput && petIdInput.value.trim()) params.targetPetId = petIdInput.value.trim();
 
         const res = await api.apiPost("staff_pending_resolve", params, authCtx);
         if (!res || !res.ok) return api.showToast(api.errorText(res && res.error, res && res.message));
@@ -3188,9 +3345,9 @@
         "  </div>" +
         "</div>" +
         '<div class="form-group">' +
-        '  <label class="form-label">搜尋毛孩名字、飼主或手機（支援後三碼）</label>' +
+        '  <label class="form-label">搜尋毛孩名字、LINE 名稱、飼主或手機末三碼</label>' +
         '  <div style="display:flex;gap:6px;">' +
-        '    <input class="form-input" id="qbSearch" type="text" value="' + api.escapeHtml(pre.phone || "") + '" placeholder="輸入毛孩名字（如 奶茶）或手機後三碼">' +
+        '    <input class="form-input" id="qbSearch" type="text" value="' + api.escapeHtml(pre.phone || "") + '" placeholder="輸入毛孩名字、LINE 名稱或末三碼">' +
         '    <button type="button" class="btn btn-secondary btn-sm" id="qbLookupBtn">帶出毛孩</button>' +
         "  </div>" +
         "</div>" +
@@ -3316,7 +3473,7 @@
         });
         wrap.innerHTML =
           '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;flex-wrap:wrap;">' +
-          '  <span class="pill" style="background:#f0fdf4;color:#166534;">✅ ' + api.escapeHtml((cust.name || "飼主") + "（" + selectedPhone + "）") + "</span>" +
+          '  <span style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;"><span class="pill" style="background:#f0fdf4;color:#166534;">✅ ' + api.escapeHtml(cust.name || "飼主") + "（" + formatPhoneLast3Html(selectedPhone) + "）</span>" + formatLineDisplayPill(cust) + "</span>" +
           (allowBackToList ? '<button type="button" class="btn btn-outline btn-sm" id="qbBackToCustList">重選飼主</button>' : "") +
           "</div>" +
           '<label class="form-label">選擇毛孩（可複選）</label>' +
@@ -3344,9 +3501,10 @@
           '<div style="display:flex;flex-direction:column;gap:6px;">' +
           customers.map(function (c, idx) {
             const petNames = (c.pets || []).map(function (p) { return p.name; }).filter(Boolean).join("、");
+            const linePill = formatLineDisplayPill(c);
             return (
-              '<button type="button" class="btn btn-outline btn-sm" style="justify-content:space-between;text-align:left;" data-qb-cust-idx="' + idx + '">' +
-              "  <span><strong>" + api.escapeHtml(c.name || "飼主") + "</strong>・" + api.escapeHtml(c.phone || "") + "</span>" +
+              '<button type="button" class="btn btn-outline btn-sm" style="justify-content:space-between;text-align:left;gap:8px;flex-wrap:wrap;" data-qb-cust-idx="' + idx + '">' +
+              '  <span style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;"><strong>' + api.escapeHtml(c.name || "飼主") + "</strong>" + linePill + "・" + formatPhoneLast3Html(c.phone) + "</span>" +
               '  <span class="muted">🐾 ' + api.escapeHtml(petNames || "無毛孩") + "</span>" +
               "</button>"
             );
