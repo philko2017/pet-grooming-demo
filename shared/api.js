@@ -921,6 +921,7 @@
         st.mockBookingSettings = {
           deposit: 0, deadlineHours: 24, bankAccount: "",
           needShopConfirm: true, notifyStaff: true, notifyCustomerOnWishExpire: true,
+          wishExpiredReplyText: "很可惜這次沒能媒合到合適的時段，希望下次有機會再為您與毛孩服務！\n若之後有其他方便的時間，歡迎隨時再從選單「查空檔」重新許願或直接私訊我們喔 ✨",
           weeklyDefaults: { "0": "open", "1": "closed", "2": "open", "3": "open", "4": "open", "5": "open", "6": "open" }
         };
       }

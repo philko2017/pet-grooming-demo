@@ -371,10 +371,11 @@
         }
         const params = { recordId: recordId, expectedStatus: expectedStatus };
         if (act === "staff_cancel_booking") {
+          const isConfirmedCancel = expectedStatus === "已確認";
           const reason = await promptSheet(
-            "取消許願單",
-            "確定要取消這筆許願單嗎？",
-            { placeholder: "可以寫一下原因（選填，可留空）", confirmText: "確定取消", confirmClass: "btn-danger" }
+            isConfirmedCancel ? "取消預約" : "取消許願單",
+            isConfirmedCancel ? "確定要取消這筆預約嗎？" : "確定要取消這筆許願單嗎？",
+            { placeholder: "原因（選填；僅更新狀態與日曆，不會自動推播 LINE 給客人）", confirmText: "確定取消", confirmClass: "btn-danger" }
           );
           if (reason === null) return;
           params.reason = reason;
@@ -467,6 +468,7 @@
       needShopConfirm: true,
       notifyStaff: cur.notifyStaff !== false,
       notifyCustomerOnWishExpire: cur.notifyCustomerOnWishExpire !== false,
+      wishExpiredReplyText: String(cur.wishExpiredReplyText || "很可惜這次沒能媒合到合適的時段，希望下次有機會再為您與毛孩服務！\n若之後有其他方便的時間，歡迎隨時再從選單「查空檔」重新許願或直接私訊我們喔 ✨"),
       stepMin: String(cur.stepMin || 60),
       capacity: String(cur.capacity || 2),
       daysAhead: String(cur.daysAhead || 30),
@@ -534,8 +536,13 @@
       '  <div class="form-group">' +
       '    <label class="form-label">有新許願單時用 LINE 通知店家嗎？</label>' + yesNo("notifyStaff", form.notifyStaff) +
       "  </div>" +
-      '  <div class="form-group" style="margin-bottom:0;">' +
+      '  <div class="form-group">' +
       '    <label class="form-label">許願單過期自動結案時，發 LINE 訊息給客人嗎？</label>' + yesNo("notifyCustomerOnWishExpire", form.notifyCustomerOnWishExpire) +
+      "  </div>" +
+      '  <div class="form-group" style="margin-bottom:0;">' +
+      '    <label class="form-label" for="bsWishExpiredReplyText">許願過期自動結案時，給客人的回覆文字</label>' +
+      '    <textarea class="form-textarea" id="bsWishExpiredReplyText" rows="4" maxlength="1000" placeholder="留空則使用系統預設文字">' + api.escapeHtml(form.wishExpiredReplyText) + "</textarea>" +
+      '    <div class="field-hint">可於此編輯或直接到試算表「設定」分頁修改 <code>wish_expired_reply_text</code>；若留空則維持系統預設關懷文字。</div>' +
       "  </div>" +
       "</div>" +
       '<div class="card">' +
@@ -903,6 +910,9 @@
       const cleanGroomers = splitTags("bsGroomers");
       const cleanPayMethods = splitTags("bsPayMethods");
 
+      const wishExpiredReplyText = String((document.getElementById("bsWishExpiredReplyText") && document.getElementById("bsWishExpiredReplyText").value) || "").replace(/\r\n?/g, "\n").trim();
+      if (wishExpiredReplyText.length > 1000) return api.showToast("許願過期回覆文字太長了（最多 1000 字）");
+
       const closedLabels = dayOrder.filter(function (d) { return form.weeklyDefaults[d.k] === "closed" || !(form.businessHours[d.k] || []).length; }).map(function (d) { return d.label; });
       const bookedLabels = dayOrder.filter(function (d) { return form.weeklyDefaults[d.k] === "booked"; }).map(function (d) { return d.label; });
       const ok = await confirmSheet(
@@ -923,6 +933,7 @@
           deposit: deposit, deadlineHours: hours, bankAccount: bank,
           needShopConfirm: form.needShopConfirm, notifyStaff: form.notifyStaff,
           notifyCustomerOnWishExpire: form.notifyCustomerOnWishExpire,
+          wishExpiredReplyText: wishExpiredReplyText,
           stepMin: Number(stepMin), capacity: Number(capacity),
           daysAhead: Number(daysAhead), minNoticeHours: Number(minNotice),
           businessHours: form.businessHours, weeklyDefaults: form.weeklyDefaults, serviceCatalog: cleanServices,
