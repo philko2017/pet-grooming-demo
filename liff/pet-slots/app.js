@@ -316,6 +316,11 @@
     }
 
     html.push("</div>");
+    html.push(
+      '<div class="notice-banner" style="padding:8px 12px;font-size:13px;margin-top:8px;">' +
+      '🔄 <strong>需要包月服務？</strong>可先選第一次希望的時段並於備註寫「包月」，或直接於 LINE 聊天室私訊我們安排固定週期喔！' +
+      "</div>"
+    );
     mainEl.innerHTML = html.join("");
     renderSlotsFooter();
 
@@ -519,10 +524,16 @@
     html.push(
       '<div class="form-group" style="margin:12px 0 0;">' +
       '  <label class="form-label" for="inBookNote">這次想交代的事（選填）</label>' +
-      '  <textarea class="form-textarea" id="inBookNote" maxlength="500" placeholder="例如：最近皮膚有點紅、這次想剪短一點">' + api.escapeHtml(form.note) + "</textarea>" +
+      '  <textarea class="form-textarea" id="inBookNote" maxlength="500" placeholder="例如：最近皮膚有點紅、這次想剪短一點、想預約包月">' + api.escapeHtml(form.note) + "</textarea>" +
+      '  <div class="field-hint">💡 若為「包月」方案，請在備註註明「包月」，店家確認後會為您安排固定週期。</div>' +
       "</div>"
     );
     html.push("</div>");
+    html.push(
+      '<div class="notice-banner" style="padding:8px 12px;font-size:13px;margin-top:8px;">' +
+      '🔄 <strong>需要包月服務？</strong>可先選第一次希望的時段並於備註寫「包月」，或直接於 LINE 聊天室私訊我們安排固定週期喔！' +
+      "</div>"
+    );
     mainEl.innerHTML = html.join("");
 
     setFooter(
